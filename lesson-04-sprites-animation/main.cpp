@@ -10,6 +10,23 @@
 
 #include "raylib.h"
 
+// raylib has no ImageDrawEllipse, so paint one pixel by pixel.
+// A pixel (x,y) is inside the ellipse when:
+//   ((x-cx)/radiusH)^2 + ((y-cy)/radiusV)^2 <= 1
+static void DrawEllipseOnImage(Image* img, int cx, int cy, int radiusH, int radiusV, Color color)
+{
+    for (int y = cy - radiusV; y <= cy + radiusV; y++)
+    {
+        for (int x = cx - radiusH; x <= cx + radiusH; x++)
+        {
+            float dx = (float)(x - cx) / radiusH;
+            float dy = (float)(y - cy) / radiusV;
+            if (dx * dx + dy * dy <= 1.0f)
+                ImageDrawPixel(img, x, y, color);
+        }
+    }
+}
+
 int main()
 {
     InitWindow(800, 450, "Raylib Lesson 4");
@@ -27,7 +44,7 @@ int main()
     {
         int cx = i * frameW + frameW / 2;
         int cy = frameH / 2;
-        ImageDrawEllipse(&sheetImg, cx, cy, radiusH[i], radiusV[i], LIME);
+        DrawEllipseOnImage(&sheetImg, cx, cy, radiusH[i], radiusV[i], LIME);
         ImageDrawCircle(&sheetImg, cx - 8, cy - 4, 4, BLACK);   // left eye
         ImageDrawCircle(&sheetImg, cx + 8, cy - 4, 4, BLACK);   // right eye
     }
