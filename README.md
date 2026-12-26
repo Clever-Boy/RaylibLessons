@@ -11,7 +11,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 3 | [Textures](lesson-03-textures/) | `Image` (CPU) vs `Texture2D` (GPU), loading files, `DrawTexturePro` source/dest/origin, tint, filtering |
 
-Coming next: sprites and animation, collision, audio, 2D camera, 3D basics, shaders, and a small complete game.
+| 4 | [Sprites and animation](lesson-04-sprites-animation/) | Sprite sheet/atlas, source-rect frame slicing, frame timer, horizontal flip via negative width |
+
+Coming next: collision, audio, 2D camera, 3D basics, shaders, and a small complete game.
 
 ## Setup (macOS)
 
