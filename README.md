@@ -15,7 +15,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 5 | [Collision](lesson-05-collision/) | Circle-circle, AABB, circle-rectangle (clamp), axis-separated movement and wall sliding |
 
-Coming next: audio, 2D camera, 3D basics, shaders, and a small complete game.
+| 6 | [Audio](lesson-06-audio/) | `Wave` vs `Sound`, generated effects, streamed `Music`, volume/pitch/pan |
+
+Coming next: 2D camera, 3D basics, shaders, and a small complete game.
 
 ## Setup (macOS)
 
