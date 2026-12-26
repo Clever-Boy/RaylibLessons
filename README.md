@@ -13,7 +13,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 4 | [Sprites and animation](lesson-04-sprites-animation/) | Sprite sheet/atlas, source-rect frame slicing, frame timer, horizontal flip via negative width |
 
-Coming next: collision, audio, 2D camera, 3D basics, shaders, and a small complete game.
+| 5 | [Collision](lesson-05-collision/) | Circle-circle, AABB, circle-rectangle (clamp), axis-separated movement and wall sliding |
+
+Coming next: audio, 2D camera, 3D basics, shaders, and a small complete game.
 
 ## Setup (macOS)
 
