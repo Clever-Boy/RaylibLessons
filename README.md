@@ -1,0 +1,29 @@
+# Raylib Lessons
+
+Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), one small buildable program per lesson.
+
+## Lessons
+
+| # | Lesson | What it covers |
+|---|--------|----------------|
+| 1 | [First window](lesson-01-first-window/) | Install, game loop, WASD movement, delta time, `IsKeyDown` vs `IsKeyPressed`, spacebar color toggle |
+| 2 | [Shapes, colors, and text](lesson-02-shapes-colors-text/) | Shape functions, draw order (painter's algorithm), `Color`/`Fade`, centered text with `MeasureText`, `TextFormat` score counter |
+
+Coming next: textures, sprites and animation, collision, audio, 2D camera, 3D basics, shaders, and a small complete game.
+
+## Setup (macOS)
+
+```sh
+brew install raylib pkg-config
+pkg-config --modversion raylib
+```
+
+## Build any lesson
+
+```sh
+cd lesson-01-first-window
+clang++ -std=c++17 main.cpp -o game $(pkg-config --cflags --libs raylib) -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+./game
+```
+
+raylib is free and open source under the zlib/libpng license.
