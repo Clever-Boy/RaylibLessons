@@ -9,7 +9,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 | 1 | [First window](lesson-01-first-window/) | Install, game loop, WASD movement, delta time, `IsKeyDown` vs `IsKeyPressed`, spacebar color toggle |
 | 2 | [Shapes, colors, and text](lesson-02-shapes-colors-text/) | Shape functions, draw order (painter's algorithm), `Color`/`Fade`, centered text with `MeasureText`, `TextFormat` score counter |
 
-Coming next: textures, sprites and animation, collision, audio, 2D camera, 3D basics, shaders, and a small complete game.
+| 3 | [Textures](lesson-03-textures/) | `Image` (CPU) vs `Texture2D` (GPU), loading files, `DrawTexturePro` source/dest/origin, tint, filtering |
+
+Coming next: sprites and animation, collision, audio, 2D camera, 3D basics, shaders, and a small complete game.
 
 ## Setup (macOS)
 
