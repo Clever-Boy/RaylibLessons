@@ -682,6 +682,23 @@ int main()
                 DrawCircleV(ball.position, kBallRadius, WHITE);
             }
 
+            // Team banner, always visible during play.
+            {
+                const char* banner = "DYBCS PIRATES";
+                const int bannerFontSize = 24;
+                const int bannerTextWidth = MeasureText(banner, bannerFontSize);
+                const int bannerWidth = bannerTextWidth + 44;
+                const int bannerX = (kScreenWidth - bannerWidth) / 2;
+                DrawRectangleRounded({static_cast<float>(bannerX), 44.0f,
+                                      static_cast<float>(bannerWidth), 32.0f},
+                                     0.35f, 6, Fade(BLACK, 0.58f));
+                DrawRectangleRoundedLinesEx({static_cast<float>(bannerX), 44.0f,
+                                             static_cast<float>(bannerWidth), 32.0f},
+                                            0.35f, 6, 2.0f, GOLD);
+                DrawText(banner, (kScreenWidth - bannerTextWidth) / 2, 48,
+                         bannerFontSize, GOLD);
+            }
+
             DrawText(TextFormat("Score %d", score), 24, 18, 24, WHITE);
             DrawText(TextFormat("Level %d", level), 350, 18, 24, WHITE);
             DrawText(TextFormat("Lives %d", lives), 690, 18, 24, WHITE);
@@ -693,11 +710,12 @@ int main()
                 DrawText(TextFormat("LASER %.0fs", laserTimer), 690, 48, 18, RED);
             if (balls.size() > 1)
                 DrawText(TextFormat("BALLS %d", static_cast<int>(balls.size())),
-                         365, 48, 18, GOLD);
+                         24, 572, 18, GOLD);
 
             if (state == GameState::Ready)
             {
-                DrawText("BREAKOUT", 292, 330, 42, GOLD);
+                DrawText("DYBCS PIRATES", 238, 282, 42, GOLD);
+                DrawText("BREAKOUT", 292, 330, 42, WHITE);
                 DrawText("Press SPACE or click to launch", 252, 386, 22, WHITE);
             }
             else if (state == GameState::Paused)
