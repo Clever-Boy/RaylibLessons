@@ -21,7 +21,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 8 | [3D basics](lesson-08-3d-basics/) | `Camera3D`, orbit camera, perspective vs orthographic, depth buffer, basic 3D shapes |
 
-Coming next: shaders and a small complete game.
+| 9 | [Shaders](lesson-09-shaders/) | Vertex/fragment shaders, attributes/varyings/uniforms, diffuse+specular lighting, plasma effect |
+
+Coming next: a small complete game.
 
 ## Setup (macOS)
 
