@@ -19,7 +19,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 7 | [2D camera](lesson-07-2d-camera/) | `Camera2D` target/offset/zoom/rotation, smooth follow, screen↔world transforms, HUD vs world drawing |
 
-Coming next: 3D basics, shaders, and a small complete game.
+| 8 | [3D basics](lesson-08-3d-basics/) | `Camera3D`, orbit camera, perspective vs orthographic, depth buffer, basic 3D shapes |
+
+Coming next: shaders and a small complete game.
 
 ## Setup (macOS)
 
