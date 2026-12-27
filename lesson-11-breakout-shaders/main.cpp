@@ -333,6 +333,8 @@ int main()
         }
     };
 
+    resetBallAndPaddle();  // Create the first ball before the game loop.
+
     while (!WindowShouldClose())
     {
         const float dt = std::min(GetFrameTime(), 1.0f / 30.0f);
