@@ -24,6 +24,23 @@ constexpr float kBallRadius = 9.0f;
 constexpr int kBrickColumns = 10;
 constexpr int kBrickRows = 6;
 
+#if defined(PLATFORM_WEB)
+const char* kVertexShader = R"GLSL(
+#version 100
+attribute vec3 vertexPosition;
+attribute vec2 vertexTexCoord;
+attribute vec4 vertexColor;
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+uniform mat4 mvp;
+void main()
+{
+    fragTexCoord = vertexTexCoord;
+    fragColor = vertexColor;
+    gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)GLSL";
+#else
 const char* kVertexShader = R"GLSL(
 #version 330
 in vec3 vertexPosition;
@@ -39,9 +56,61 @@ void main()
     gl_Position = mvp * vec4(vertexPosition, 1.0);
 }
 )GLSL";
+#endif
 
 // One fragment shader paints the whole background. It receives the time,
 // the ball position, and a short-lived impact flash from C++ as uniforms.
+#if defined(PLATFORM_WEB)
+const char* kFragmentShader = R"GLSL(
+#version 100
+precision mediump float;
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float time;
+uniform vec2 resolution;
+uniform vec2 ballPosition;  // In pixels, same coordinates as the game.
+uniform float impact;       // 1.0 on a brick hit, fades to 0.0.
+
+void main()
+{
+    vec2 uv = fragTexCoord;
+    vec2 centered = uv * 2.0 - 1.0;
+    centered.x *= resolution.x / resolution.y;
+
+    // Slow-moving plasma waves.
+    float wave = sin(centered.x * 3.1 + time * 0.55)
+               + sin(centered.y * 4.3 - time * 0.42)
+               + sin((centered.x + centered.y) * 2.4 + time * 0.31);
+    wave = wave / 3.0 * 0.5 + 0.5;
+
+    vec3 deep = vec3(0.015, 0.025, 0.075);
+    vec3 purple = vec3(0.16, 0.05, 0.34);
+    vec3 teal = vec3(0.02, 0.28, 0.34);
+    vec3 color = mix(deep, purple, wave);
+    color = mix(color, teal, pow(wave, 3.0) * 0.65);
+
+    // A soft glow follows the ball. fragTexCoord.y is flipped compared
+    // with raylib's top-left pixel coordinates, so flip it back here.
+    vec2 pixel = vec2(uv.x * resolution.x, (1.0 - uv.y) * resolution.y);
+    float ballDistance = length(pixel - ballPosition);
+    float glow = exp(-ballDistance / 105.0);
+    color += vec3(0.10, 0.38, 0.55) * glow;
+
+    // Brick impacts briefly brighten the whole arena.
+    color += vec3(0.30, 0.16, 0.42) * impact;
+
+    // Subtle scanlines and vignette.
+    float scanline = 0.96 + 0.04 * sin(pixel.y * 3.14159);
+    float vignette = 1.0 - 0.38 * dot(centered, centered);
+    color *= scanline * vignette;
+
+    gl_FragColor = vec4(color, 1.0) * texture2D(texture0, uv) * colDiffuse * fragColor;
+}
+)GLSL";
+#else
 const char* kFragmentShader = R"GLSL(
 #version 330
 in vec2 fragTexCoord;
@@ -91,6 +160,7 @@ void main()
     finalColor = vec4(color, 1.0) * texture(texture0, uv) * colDiffuse * fragColor;
 }
 )GLSL";
+#endif
 
 enum class PowerUpType { MultiBall, Sticky, Laser };
 
@@ -334,6 +404,7 @@ int main()
     };
 
     resetBallAndPaddle();  // Create the first ball before the game loop.
+    bool touchWasDown = false;
 
     while (!WindowShouldClose())
     {
@@ -345,17 +416,24 @@ int main()
             if (state == GameState::Playing) state = GameState::Paused;
             else if (state == GameState::Paused) state = GameState::Playing;
         }
-        if (state == GameState::GameOver && IsKeyPressed(KEY_R)) resetGame();
+        const bool touchDown = GetTouchPointCount() > 0;
+        const bool touchPressed = touchDown && !touchWasDown;
+        touchWasDown = touchDown;
+
+        if (state == GameState::GameOver &&
+            (IsKeyPressed(KEY_R) || touchPressed)) resetGame();
         if (state == GameState::LevelClear &&
-            (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)))
+            (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || touchPressed))
         {
             startLevel(level + 1);
         }
 
         if (state == GameState::Ready || state == GameState::Playing)
         {
-            // Mouse gives direct control; keys give a steady 520 px/sec.
-            if (std::abs(GetMouseDelta().x) > 0.5f)
+            // Touch drag / mouse gives direct control; keys give 520 px/sec.
+            if (touchDown)
+                paddleX = GetTouchPosition(0).x - kPaddleWidth * 0.5f;
+            else if (std::abs(GetMouseDelta().x) > 0.5f)
                 paddleX = static_cast<float>(GetMouseX()) - kPaddleWidth * 0.5f;
             if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) paddleX -= 520.0f * dt;
             if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) paddleX += 520.0f * dt;
@@ -363,7 +441,8 @@ int main()
         }
 
         const bool launchPressed = IsKeyPressed(KEY_SPACE) ||
-                                   IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+                                   IsMouseButtonPressed(MOUSE_BUTTON_LEFT) ||
+                                   touchPressed;
         const bool anyBallStuck = std::any_of(
             balls.begin(), balls.end(),
             [](const Ball& ball) { return ball.stuckToPaddle; });
@@ -403,7 +482,8 @@ int main()
 
             // SPACE/click fires twin lasers while the laser power-up lasts.
             if (laserTimer > 0.0f && laserCooldown <= 0.0f &&
-                (IsKeyDown(KEY_SPACE) || IsMouseButtonDown(MOUSE_BUTTON_LEFT)))
+                (IsKeyDown(KEY_SPACE) || IsMouseButtonDown(MOUSE_BUTTON_LEFT) ||
+                 touchDown))
             {
                 laserBolts.push_back({{paddleX + 10.0f, kPaddleY - 12.0f}});
                 laserBolts.push_back({{paddleX + kPaddleWidth - 10.0f,
@@ -702,7 +782,7 @@ int main()
             DrawText(TextFormat("Score %d", score), 24, 18, 24, WHITE);
             DrawText(TextFormat("Level %d", level), 350, 18, 24, WHITE);
             DrawText(TextFormat("Lives %d", lives), 690, 18, 24, WHITE);
-            DrawText("Mouse/A/D move   SPACE launch/fire   P pause", 218, 572, 18,
+            DrawText("Drag/mouse/A/D move   tap/SPACE launch/fire", 190, 572, 18,
                      Fade(WHITE, 0.78f));
             if (stickyTimer > 0.0f)
                 DrawText(TextFormat("STICKY %.0fs", stickyTimer), 24, 48, 18, GREEN);
@@ -716,7 +796,7 @@ int main()
             {
                 DrawText("DYBCS PIRATES", 238, 282, 42, GOLD);
                 DrawText("BREAKOUT", 292, 330, 42, WHITE);
-                DrawText("Press SPACE or click to launch", 252, 386, 22, WHITE);
+                DrawText("Tap or press SPACE to launch", 252, 386, 22, WHITE);
             }
             else if (state == GameState::Paused)
             {
@@ -728,14 +808,14 @@ int main()
             {
                 DrawRectangle(0, 0, kScreenWidth, kScreenHeight, Fade(BLACK, 0.45f));
                 DrawText("LEVEL CLEAR", 272, 255, 42, GREEN);
-                DrawText("Press ENTER for the next level", 248, 314, 22, WHITE);
+                DrawText("Tap or press ENTER for next level", 238, 314, 22, WHITE);
             }
             else if (state == GameState::GameOver)
             {
                 DrawRectangle(0, 0, kScreenWidth, kScreenHeight, Fade(BLACK, 0.62f));
                 DrawText("GAME OVER", 288, 248, 42, RED);
                 DrawText(TextFormat("Final score %d", score), 322, 306, 24, WHITE);
-                DrawText("Press R to play again", 292, 346, 22, WHITE);
+                DrawText("Tap or press R to play again", 262, 346, 22, WHITE);
             }
         EndDrawing();
     }

@@ -55,3 +55,21 @@ clang++ -std=c++17 main.cpp -o game $(pkg-config --cflags --libs raylib) -framew
   SPACE/click to fire laser bolts that damage bricks.
 
 Catching a capsule also awards 50 points.
+
+## Mobile / web version
+
+The same C++ source builds for the browser with Emscripten, so friends can
+play from a WhatsApp link on Android or iPhone without installing an app.
+Touch controls: drag to move the paddle, tap to launch, hold touch to fire
+lasers, tap to restart / advance levels. The shader has a WebGL
+(GLSL ES 1.00) variant selected with `PLATFORM_WEB`.
+
+Build (needs `emcc` and raylib built for `PLATFORM_WEB`):
+
+```sh
+RAYLIB_WEB_DIR=/path/to/raylib ./web/build-web.sh
+# output: web/dist/index.html (+ .js/.wasm)
+```
+
+Host `web/dist/` on any static host (for example GitHub Pages) and share
+the link.
