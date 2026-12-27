@@ -191,6 +191,7 @@ int main()
 
     GameState state = GameState::Title;
     Vector2 player = {650.0f, 450.0f};  // Clear of the central wall (x 782..818).
+    float playerAngle = 0.0f;           // Radians; 0 faces right.
     float playerRadius = 24.0f;
     int health = 100;
     int score = 0;
@@ -208,6 +209,7 @@ int main()
 
     auto resetGame = [&]() {
         player = {650.0f, 450.0f};  // Clear of the central wall (x 782..818).
+        playerAngle = 0.0f;
         health = 100;
         score = 0;
         coinsCollected = 0;
@@ -258,7 +260,7 @@ int main()
             (IsKeyPressed(KEY_R) || IsKeyPressed(KEY_ENTER))) resetGame();
 
         Vector2 mouseWorld = GetScreenToWorld2D(GetMousePosition(), camera);
-        Vector2 aimDirection = Normalize(Subtract(mouseWorld, player));
+        Vector2 aimDirection = {std::cos(playerAngle), std::sin(playerAngle)};
 
         if (state == GameState::Playing)
         {
@@ -287,7 +289,27 @@ int main()
             player.y = std::clamp(player.y, playerRadius, kWorldHeight - playerRadius);
 
             mouseWorld = GetScreenToWorld2D(GetMousePosition(), camera);
-            aimDirection = Normalize(Subtract(mouseWorld, player));
+
+            // Rotation: Q/E turn with the keyboard. The mouse also aims,
+            // but only while it is actually moving and not too close to the
+            // player; otherwise the ship keeps its heading while you move.
+            if (IsKeyDown(KEY_Q) || IsKeyDown(KEY_E))
+            {
+                const float turnSpeed = 4.2f;  // Radians/sec, about 240 deg/sec.
+                if (IsKeyDown(KEY_Q)) playerAngle -= turnSpeed * dt;
+                if (IsKeyDown(KEY_E)) playerAngle += turnSpeed * dt;
+            }
+            else if (Length(GetMouseDelta()) > 0.5f &&
+                     Length(Subtract(mouseWorld, player)) > 70.0f)
+            {
+                const float desired = std::atan2(mouseWorld.y - player.y,
+                                                 mouseWorld.x - player.x);
+                float difference = desired - playerAngle;
+                difference = std::atan2(std::sin(difference), std::cos(difference));
+                const float maxStep = 12.0f * dt;  // Fast, but not instant.
+                playerAngle += std::clamp(difference, -maxStep, maxStep);
+            }
+            aimDirection = {std::cos(playerAngle), std::sin(playerAngle)};
 
             if ((IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsKeyDown(KEY_SPACE)) &&
                 shootCooldown <= 0.0f)
@@ -457,7 +479,7 @@ int main()
             DrawRectangle(12, 42, 220, 14, DARKGRAY);
             DrawRectangle(12, 42, static_cast<int>(220.0f * std::max(health, 0) / 100.0f),
                           14, health > 30 ? GREEN : RED);
-            DrawText("WASD move  mouse aim  click/SPACE shoot", 430, 38, 18, WHITE);
+            DrawText("WASD move  Q/E or mouse aim  click/SPACE shoot", 400, 38, 18, WHITE);
 
             if (state == GameState::Title)
             {

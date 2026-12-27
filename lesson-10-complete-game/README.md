@@ -1,6 +1,6 @@
 # Lesson 10 — A small complete game: Coin Arena
 
-Collect 15 coins before your health reaches zero. WASD/arrows move, mouse aims, and left mouse or SPACE shoots. Press ENTER to start and R to restart after winning or losing.
+Collect 15 coins before your health reaches zero. WASD/arrows move, Q/E or the mouse aims, and left mouse or SPACE shoots. Press ENTER to start and R to restart after winning or losing.
 
 This capstone combines the series:
 
