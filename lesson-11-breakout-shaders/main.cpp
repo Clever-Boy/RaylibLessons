@@ -3,7 +3,7 @@
 // clang++ -std=c++17 main.cpp -o game $(pkg-config --cflags --libs raylib)
 //   -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
 //
-// Controls: mouse or A/D/arrows move paddle, SPACE/click launches,
+// Controls: mouse or A/D/arrows move paddle, SPACE/click launches/fires,
 // P pauses, R restarts after game over, ESC quits.
 
 #include "raylib.h"
@@ -92,11 +92,31 @@ void main()
 }
 )GLSL";
 
+enum class PowerUpType { MultiBall, Sticky, Laser };
+
 struct Brick {
     Rectangle rect{};
     Color color = WHITE;
     int hitPoints = 1;
     bool alive = true;
+    bool hasPowerUp = false;
+    PowerUpType powerUpType = PowerUpType::MultiBall;
+};
+
+struct Ball {
+    Vector2 position{};
+    Vector2 velocity{};
+    bool stuckToPaddle = false;
+    float paddleOffset = 0.0f;  // -1 at left edge, +1 at right edge.
+};
+
+struct FallingPowerUp {
+    Vector2 position{};
+    PowerUpType type = PowerUpType::MultiBall;
+};
+
+struct LaserBolt {
+    Vector2 position{};
 };
 
 struct Particle {
@@ -172,6 +192,10 @@ std::vector<Brick> MakeBricks(int level)
             brick.color = rowColors[row];
             // The top two rows need two hits from level 2 onward.
             brick.hitPoints = (level >= 2 && row < 2) ? 2 : 1;
+            // Deterministic drops: 12 of the 60 bricks hide a power-up.
+            // Types cycle M -> S -> L so all three appear in every level.
+            brick.hasPowerUp = ((col + row * 3 + level) % 5 == 0);
+            brick.powerUpType = static_cast<PowerUpType>((row + col) % 3);
             bricks.push_back(brick);
         }
     }
@@ -214,22 +238,34 @@ int main()
     Sound paddleSound = MakeTone(320.0f, 520.0f, 0.08f, 8000.0f);
     Sound brickSound = MakeTone(760.0f, 1180.0f, 0.10f, 9000.0f);
     Sound loseSound = MakeTone(420.0f, 90.0f, 0.35f, 11000.0f);
+    Sound powerUpSound = MakeTone(520.0f, 1320.0f, 0.22f, 9000.0f);
+    Sound laserSound = MakeTone(1500.0f, 500.0f, 0.09f, 6500.0f);
 
     GameState state = GameState::Ready;
     int level = 1;
     int lives = 3;
     int score = 0;
     float paddleX = (kScreenWidth - kPaddleWidth) * 0.5f;
-    Vector2 ball = {kScreenWidth * 0.5f, kPaddleY - kBallRadius - 2.0f};
-    Vector2 ballVelocity = {0.0f, 0.0f};
+    std::vector<Ball> balls;
+    std::vector<FallingPowerUp> fallingPowerUps;
+    std::vector<LaserBolt> laserBolts;
+    float stickyTimer = 0.0f;
+    float laserTimer = 0.0f;
+    float laserCooldown = 0.0f;
     float impact = 0.0f;
     std::vector<Brick> bricks = MakeBricks(level);
     std::vector<Particle> particles;
 
     auto resetBallAndPaddle = [&]() {
         paddleX = (kScreenWidth - kPaddleWidth) * 0.5f;
-        ball = {kScreenWidth * 0.5f, kPaddleY - kBallRadius - 2.0f};
-        ballVelocity = {0.0f, 0.0f};
+        balls.clear();
+        balls.push_back({{kScreenWidth * 0.5f, kPaddleY - kBallRadius - 2.0f},
+                         {0.0f, 0.0f}, true, 0.0f});
+        fallingPowerUps.clear();
+        laserBolts.clear();
+        stickyTimer = 0.0f;
+        laserTimer = 0.0f;
+        laserCooldown = 0.0f;
         state = GameState::Ready;
     };
 
@@ -244,6 +280,57 @@ int main()
         lives = 3;
         score = 0;
         startLevel(1);
+    };
+
+    auto damageBrick = [&](Brick& brick) {
+        --brick.hitPoints;
+        impact = 1.0f;
+        PlaySound(brickSound);
+        if (brick.hitPoints > 0)
+        {
+            score += 25;
+            return;
+        }
+        brick.alive = false;
+        score += 100;
+        const Vector2 center = {brick.rect.x + brick.rect.width * 0.5f,
+                                brick.rect.y + brick.rect.height * 0.5f};
+        SpawnParticles(particles, center, brick.color);
+        if (brick.hasPowerUp)
+            fallingPowerUps.push_back({center, brick.powerUpType});
+    };
+
+    auto applyPowerUp = [&](PowerUpType type) {
+        PlaySound(powerUpSound);
+        score += 50;
+        if (type == PowerUpType::Sticky)
+        {
+            stickyTimer = 20.0f;
+        }
+        else if (type == PowerUpType::Laser)
+        {
+            laserTimer = 15.0f;
+        }
+        else
+        {
+            // Split every flying ball into three, capped at nine balls.
+            const std::vector<Ball> originals = balls;
+            for (const Ball& original : originals)
+            {
+                if (original.stuckToPaddle) continue;
+                for (float degrees : {-28.0f, 28.0f})
+                {
+                    if (balls.size() >= 9) break;
+                    const float angle = degrees * DEG2RAD;
+                    const float c = std::cos(angle);
+                    const float sn = std::sin(angle);
+                    Ball copy = original;
+                    copy.velocity = {original.velocity.x * c - original.velocity.y * sn,
+                                     original.velocity.x * sn + original.velocity.y * c};
+                    balls.push_back(copy);
+                }
+            }
+        }
     };
 
     while (!WindowShouldClose())
@@ -273,106 +360,213 @@ int main()
             paddleX = std::clamp(paddleX, 0.0f, kScreenWidth - kPaddleWidth);
         }
 
-        if (state == GameState::Ready)
+        const bool launchPressed = IsKeyPressed(KEY_SPACE) ||
+                                   IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        const bool anyBallStuck = std::any_of(
+            balls.begin(), balls.end(),
+            [](const Ball& ball) { return ball.stuckToPaddle; });
+
+        // Stuck balls ride the paddle until launched. Their stored offset
+        // decides the launch angle, just like a normal paddle bounce.
+        for (Ball& ball : balls)
         {
-            ball = {paddleX + kPaddleWidth * 0.5f,
-                    kPaddleY - kBallRadius - 2.0f};
-            if (IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+            if (!ball.stuckToPaddle) continue;
+            ball.position = {paddleX + kPaddleWidth * 0.5f +
+                                 ball.paddleOffset * kPaddleWidth * 0.5f,
+                             kPaddleY - kBallRadius - 2.0f};
+        }
+
+        if ((state == GameState::Ready || state == GameState::Playing) &&
+            anyBallStuck && launchPressed)
+        {
+            const float baseSpeed = 360.0f + static_cast<float>(level - 1) * 35.0f;
+            for (Ball& ball : balls)
             {
-                const float speed = 360.0f + static_cast<float>(level - 1) * 35.0f;
-                ballVelocity = Normalize({0.38f, -1.0f});
-                ballVelocity.x *= speed;
-                ballVelocity.y *= speed;
-                state = GameState::Playing;
+                if (!ball.stuckToPaddle) continue;
+                const float speed = Length(ball.velocity) > 1.0f
+                                        ? Length(ball.velocity)
+                                        : baseSpeed;
+                const float angle = ball.paddleOffset * 65.0f * DEG2RAD;
+                ball.velocity = {std::sin(angle) * speed,
+                                 -std::cos(angle) * speed};
+                ball.stuckToPaddle = false;
             }
+            state = GameState::Playing;
         }
         else if (state == GameState::Playing)
         {
-            // Four substeps keep a fast ball from tunnelling through the
-            // paddle or a brick between frames.
+            stickyTimer = std::max(0.0f, stickyTimer - dt);
+            laserTimer = std::max(0.0f, laserTimer - dt);
+            laserCooldown = std::max(0.0f, laserCooldown - dt);
+
+            // SPACE/click fires twin lasers while the laser power-up lasts.
+            if (laserTimer > 0.0f && laserCooldown <= 0.0f &&
+                (IsKeyDown(KEY_SPACE) || IsMouseButtonDown(MOUSE_BUTTON_LEFT)))
+            {
+                laserBolts.push_back({{paddleX + 10.0f, kPaddleY - 12.0f}});
+                laserBolts.push_back({{paddleX + kPaddleWidth - 10.0f,
+                                       kPaddleY - 12.0f}});
+                laserCooldown = 0.28f;
+                PlaySound(laserSound);
+            }
+
+            // Falling power-up capsules: catch with the paddle.
+            const Rectangle paddle = {paddleX, kPaddleY,
+                                      kPaddleWidth, kPaddleHeight};
+            for (size_t i = 0; i < fallingPowerUps.size();)
+            {
+                FallingPowerUp& powerUp = fallingPowerUps[i];
+                powerUp.position.y += 155.0f * dt;
+                const Rectangle capsule = {powerUp.position.x - 17.0f,
+                                           powerUp.position.y - 11.0f,
+                                           34.0f, 22.0f};
+                if (CheckCollisionRecs(capsule, paddle))
+                {
+                    applyPowerUp(powerUp.type);
+                    fallingPowerUps.erase(fallingPowerUps.begin() +
+                                          static_cast<long>(i));
+                }
+                else if (powerUp.position.y > kScreenHeight + 20.0f)
+                {
+                    fallingPowerUps.erase(fallingPowerUps.begin() +
+                                          static_cast<long>(i));
+                }
+                else
+                {
+                    ++i;
+                }
+            }
+
+            // Laser bolts travel up and damage the first brick they touch.
+            for (size_t i = 0; i < laserBolts.size();)
+            {
+                LaserBolt& bolt = laserBolts[i];
+                bolt.position.y -= 760.0f * dt;
+                bool removeBolt = bolt.position.y < -20.0f;
+                if (!removeBolt)
+                {
+                    const Rectangle boltRect = {bolt.position.x - 2.0f,
+                                                bolt.position.y - 9.0f,
+                                                4.0f, 18.0f};
+                    for (Brick& brick : bricks)
+                    {
+                        if (brick.alive && CheckCollisionRecs(boltRect, brick.rect))
+                        {
+                            damageBrick(brick);
+                            removeBolt = true;
+                            break;
+                        }
+                    }
+                }
+                if (removeBolt)
+                    laserBolts.erase(laserBolts.begin() + static_cast<long>(i));
+                else
+                    ++i;
+            }
+
+            // Four substeps keep fast balls from tunnelling through the
+            // paddle or bricks between frames.
             constexpr int substeps = 4;
             const float stepDt = dt / static_cast<float>(substeps);
             for (int step = 0; step < substeps && state == GameState::Playing; ++step)
             {
-                const Vector2 previousBall = ball;
-                ball.x += ballVelocity.x * stepDt;
-                ball.y += ballVelocity.y * stepDt;
-
-                if (ball.x < kBallRadius)
+                for (size_t ballIndex = 0; ballIndex < balls.size();)
                 {
-                    ball.x = kBallRadius;
-                    ballVelocity.x = std::abs(ballVelocity.x);
-                }
-                else if (ball.x > kScreenWidth - kBallRadius)
-                {
-                    ball.x = kScreenWidth - kBallRadius;
-                    ballVelocity.x = -std::abs(ballVelocity.x);
-                }
-                if (ball.y < kBallRadius)
-                {
-                    ball.y = kBallRadius;
-                    ballVelocity.y = std::abs(ballVelocity.y);
-                }
-
-                const Rectangle paddle = {paddleX, kPaddleY,
-                                          kPaddleWidth, kPaddleHeight};
-                if (ballVelocity.y > 0.0f &&
-                    CheckCollisionCircleRec(ball, kBallRadius, paddle))
-                {
-                    // Where the ball lands on the paddle chooses the angle:
-                    // center goes straight up, edges go up to 65 degrees.
-                    const float paddleCenter = paddleX + kPaddleWidth * 0.5f;
-                    const float offset = std::clamp(
-                        (ball.x - paddleCenter) / (kPaddleWidth * 0.5f),
-                        -1.0f, 1.0f);
-                    const float angle = offset * 65.0f * DEG2RAD;
-                    const float speed = std::min(Length(ballVelocity) * 1.015f, 680.0f);
-                    ballVelocity = {std::sin(angle) * speed,
-                                    -std::cos(angle) * speed};
-                    ball.y = kPaddleY - kBallRadius - 1.0f;
-                    PlaySound(paddleSound);
-                }
-
-                for (Brick& brick : bricks)
-                {
-                    if (!brick.alive ||
-                        !CheckCollisionCircleRec(ball, kBallRadius, brick.rect))
+                    Ball& ball = balls[ballIndex];
+                    if (ball.stuckToPaddle)
                     {
+                        ++ballIndex;
                         continue;
                     }
 
-                    // Compare the previous position with the brick to decide
-                    // whether this was mainly a top/bottom or side hit.
-                    const bool wasAbove = previousBall.y + kBallRadius <= brick.rect.y;
-                    const bool wasBelow = previousBall.y - kBallRadius >=
-                                          brick.rect.y + brick.rect.height;
-                    const bool wasLeft = previousBall.x + kBallRadius <= brick.rect.x;
-                    const bool wasRight = previousBall.x - kBallRadius >=
-                                          brick.rect.x + brick.rect.width;
-                    if (wasAbove || wasBelow) ballVelocity.y = -ballVelocity.y;
-                    else if (wasLeft || wasRight) ballVelocity.x = -ballVelocity.x;
-                    else ballVelocity.y = -ballVelocity.y;
+                    const Vector2 previousPosition = ball.position;
+                    ball.position.x += ball.velocity.x * stepDt;
+                    ball.position.y += ball.velocity.y * stepDt;
 
-                    --brick.hitPoints;
-                    impact = 1.0f;
-                    PlaySound(brickSound);
-                    if (brick.hitPoints <= 0)
+                    if (ball.position.x < kBallRadius)
                     {
-                        brick.alive = false;
-                        score += 100;
-                        SpawnParticles(particles,
-                                       {brick.rect.x + brick.rect.width * 0.5f,
-                                        brick.rect.y + brick.rect.height * 0.5f},
-                                       brick.color);
+                        ball.position.x = kBallRadius;
+                        ball.velocity.x = std::abs(ball.velocity.x);
+                    }
+                    else if (ball.position.x > kScreenWidth - kBallRadius)
+                    {
+                        ball.position.x = kScreenWidth - kBallRadius;
+                        ball.velocity.x = -std::abs(ball.velocity.x);
+                    }
+                    if (ball.position.y < kBallRadius)
+                    {
+                        ball.position.y = kBallRadius;
+                        ball.velocity.y = std::abs(ball.velocity.y);
+                    }
+
+                    if (ball.velocity.y > 0.0f &&
+                        CheckCollisionCircleRec(ball.position, kBallRadius, paddle))
+                    {
+                        const float paddleCenter = paddleX + kPaddleWidth * 0.5f;
+                        const float offset = std::clamp(
+                            (ball.position.x - paddleCenter) /
+                                (kPaddleWidth * 0.5f),
+                            -1.0f, 1.0f);
+                        const float angle = offset * 65.0f * DEG2RAD;
+                        const float speed =
+                            std::min(Length(ball.velocity) * 1.015f, 680.0f);
+                        ball.velocity = {std::sin(angle) * speed,
+                                         -std::cos(angle) * speed};
+                        ball.position.y = kPaddleY - kBallRadius - 1.0f;
+                        PlaySound(paddleSound);
+
+                        if (stickyTimer > 0.0f)
+                        {
+                            ball.stuckToPaddle = true;
+                            ball.paddleOffset = offset;
+                        }
+                    }
+
+                    if (!ball.stuckToPaddle)
+                    {
+                        for (Brick& brick : bricks)
+                        {
+                            if (!brick.alive ||
+                                !CheckCollisionCircleRec(ball.position,
+                                                         kBallRadius, brick.rect))
+                            {
+                                continue;
+                            }
+
+                            const bool wasAbove =
+                                previousPosition.y + kBallRadius <= brick.rect.y;
+                            const bool wasBelow =
+                                previousPosition.y - kBallRadius >=
+                                brick.rect.y + brick.rect.height;
+                            const bool wasLeft =
+                                previousPosition.x + kBallRadius <= brick.rect.x;
+                            const bool wasRight =
+                                previousPosition.x - kBallRadius >=
+                                brick.rect.x + brick.rect.width;
+                            if (wasAbove || wasBelow)
+                                ball.velocity.y = -ball.velocity.y;
+                            else if (wasLeft || wasRight)
+                                ball.velocity.x = -ball.velocity.x;
+                            else
+                                ball.velocity.y = -ball.velocity.y;
+
+                            damageBrick(brick);
+                            break;  // One brick per ball per substep.
+                        }
+                    }
+
+                    if (ball.position.y - kBallRadius > kScreenHeight)
+                    {
+                        balls.erase(balls.begin() + static_cast<long>(ballIndex));
                     }
                     else
                     {
-                        score += 25;
+                        ++ballIndex;
                     }
-                    break;  // One brick per substep keeps bounces predictable.
                 }
 
-                if (ball.y - kBallRadius > kScreenHeight)
+                // A life is lost only when the last ball is gone.
+                if (balls.empty())
                 {
                     --lives;
                     PlaySound(loseSound);
@@ -402,7 +596,10 @@ int main()
                         particles.end());
 
         const float time = static_cast<float>(GetTime());
-        const float ballPosition[2] = {ball.x, ball.y};
+        const Vector2 glowBall = balls.empty()
+                                     ? Vector2{paddleX + kPaddleWidth * 0.5f, kPaddleY}
+                                     : balls.front().position;
+        const float ballPosition[2] = {glowBall.x, glowBall.y};
         SetShaderValue(backgroundShader, timeLoc, &time, SHADER_UNIFORM_FLOAT);
         SetShaderValue(backgroundShader, ballPositionLoc, ballPosition,
                        SHADER_UNIFORM_VEC2);
@@ -437,20 +634,64 @@ int main()
                             Fade(particle.color, std::clamp(particle.life / 0.45f,
                                                             0.0f, 1.0f)));
 
-            // Paddle and ball get simple layered glow without another shader.
+            // Falling power-up capsules: M = multi-ball, S = sticky, L = laser.
+            for (const FallingPowerUp& powerUp : fallingPowerUps)
+            {
+                Color color = GOLD;
+                const char* label = "M";
+                if (powerUp.type == PowerUpType::Sticky) { color = GREEN; label = "S"; }
+                if (powerUp.type == PowerUpType::Laser) { color = RED; label = "L"; }
+                const Rectangle capsule = {powerUp.position.x - 17.0f,
+                                           powerUp.position.y - 11.0f,
+                                           34.0f, 22.0f};
+                DrawRectangleRounded(capsule, 0.55f, 6, color);
+                DrawRectangleRoundedLinesEx(capsule, 0.55f, 6, 2.0f, WHITE);
+                DrawText(label, static_cast<int>(powerUp.position.x - 6),
+                         static_cast<int>(powerUp.position.y - 9), 18, BLACK);
+            }
+
+            for (const LaserBolt& bolt : laserBolts)
+            {
+                DrawRectangle(static_cast<int>(bolt.position.x - 3),
+                              static_cast<int>(bolt.position.y - 11), 6, 22,
+                              Fade(RED, 0.35f));
+                DrawRectangle(static_cast<int>(bolt.position.x - 1),
+                              static_cast<int>(bolt.position.y - 9), 3, 18,
+                              YELLOW);
+            }
+
+            // Paddle and balls get simple layered glow without another shader.
             DrawRectangleRounded({paddleX - 4, kPaddleY - 4,
                                   kPaddleWidth + 8, kPaddleHeight + 8},
                                  0.45f, 6, Fade(SKYBLUE, 0.20f));
             DrawRectangleRounded({paddleX, kPaddleY, kPaddleWidth, kPaddleHeight},
                                  0.45f, 6, RAYWHITE);
-            DrawCircleV(ball, kBallRadius + 7.0f, Fade(SKYBLUE, 0.20f));
-            DrawCircleV(ball, kBallRadius, WHITE);
+            if (laserTimer > 0.0f)
+            {
+                DrawRectangle(static_cast<int>(paddleX + 5), static_cast<int>(kPaddleY - 12),
+                              10, 14, RED);
+                DrawRectangle(static_cast<int>(paddleX + kPaddleWidth - 15),
+                              static_cast<int>(kPaddleY - 12), 10, 14, RED);
+            }
+            for (const Ball& ball : balls)
+            {
+                DrawCircleV(ball.position, kBallRadius + 7.0f,
+                            Fade(ball.stuckToPaddle ? GREEN : SKYBLUE, 0.20f));
+                DrawCircleV(ball.position, kBallRadius, WHITE);
+            }
 
             DrawText(TextFormat("Score %d", score), 24, 18, 24, WHITE);
             DrawText(TextFormat("Level %d", level), 350, 18, 24, WHITE);
             DrawText(TextFormat("Lives %d", lives), 690, 18, 24, WHITE);
-            DrawText("Mouse/A/D move   SPACE launch   P pause", 238, 572, 18,
+            DrawText("Mouse/A/D move   SPACE launch/fire   P pause", 218, 572, 18,
                      Fade(WHITE, 0.78f));
+            if (stickyTimer > 0.0f)
+                DrawText(TextFormat("STICKY %.0fs", stickyTimer), 24, 48, 18, GREEN);
+            if (laserTimer > 0.0f)
+                DrawText(TextFormat("LASER %.0fs", laserTimer), 690, 48, 18, RED);
+            if (balls.size() > 1)
+                DrawText(TextFormat("BALLS %d", static_cast<int>(balls.size())),
+                         365, 48, 18, GOLD);
 
             if (state == GameState::Ready)
             {
@@ -484,6 +725,8 @@ int main()
     UnloadSound(paddleSound);
     UnloadSound(brickSound);
     UnloadSound(loseSound);
+    UnloadSound(powerUpSound);
+    UnloadSound(laserSound);
     CloseAudioDevice();
     CloseWindow();
     return 0;

@@ -41,3 +41,17 @@ with `GetShaderLocation` and `SetShaderValue` (Lesson 9).
 clang++ -std=c++17 main.cpp -o game $(pkg-config --cflags --libs raylib) -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
 ./game
 ```
+
+## Power-ups
+
+12 of the 60 bricks hide a falling capsule. Catch it with the paddle:
+
+- **M — Multi-ball:** every flying ball splits into three, up to nine balls.
+  A life is lost only when the last ball falls.
+- **S — Sticky paddle (20 seconds):** balls stick where they land on the
+  paddle and ride it. Press SPACE/click to launch; the landing offset
+  chooses the launch angle.
+- **L — Lasers (15 seconds):** twin cannons appear on the paddle. Hold
+  SPACE/click to fire laser bolts that damage bricks.
+
+Catching a capsule also awards 50 points.
