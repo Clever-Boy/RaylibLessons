@@ -190,7 +190,7 @@ int main()
     };
 
     GameState state = GameState::Title;
-    Vector2 player = {800.0f, 450.0f};
+    Vector2 player = {650.0f, 450.0f};  // Clear of the central wall (x 782..818).
     float playerRadius = 24.0f;
     int health = 100;
     int score = 0;
@@ -207,7 +207,7 @@ int main()
     Rng rng;
 
     auto resetGame = [&]() {
-        player = {800.0f, 450.0f};
+        player = {650.0f, 450.0f};  // Clear of the central wall (x 782..818).
         health = 100;
         score = 0;
         coinsCollected = 0;
