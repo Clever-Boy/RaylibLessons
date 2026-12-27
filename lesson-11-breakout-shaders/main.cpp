@@ -764,7 +764,7 @@ int main()
 
             // Team banner, always visible during play.
             {
-                const char* banner = "SSPMS DAKUS";
+                const char* banner = "SADASHIVGAD WARRIORS";
                 const int bannerFontSize = 24;
                 const int bannerTextWidth = MeasureText(banner, bannerFontSize);
                 const int bannerWidth = bannerTextWidth + 44;
@@ -794,7 +794,7 @@ int main()
 
             if (state == GameState::Ready)
             {
-                DrawText("SSPMS DAKUS", (kScreenWidth - MeasureText("SSPMS DAKUS", 42)) / 2, 282, 42, GOLD);
+                DrawText("SADASHIVGAD WARRIORS", (kScreenWidth - MeasureText("SADASHIVGAD WARRIORS", 42)) / 2, 282, 42, GOLD);
                 DrawText("BREAKOUT", 292, 330, 42, WHITE);
                 DrawText("Tap or press SPACE to launch", 252, 386, 22, WHITE);
             }
