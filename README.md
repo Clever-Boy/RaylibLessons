@@ -17,7 +17,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 6 | [Audio](lesson-06-audio/) | `Wave` vs `Sound`, generated effects, streamed `Music`, volume/pitch/pan |
 
-Coming next: 2D camera, 3D basics, shaders, and a small complete game.
+| 7 | [2D camera](lesson-07-2d-camera/) | `Camera2D` target/offset/zoom/rotation, smooth follow, screen↔world transforms, HUD vs world drawing |
+
+Coming next: 3D basics, shaders, and a small complete game.
 
 ## Setup (macOS)
 
