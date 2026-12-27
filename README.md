@@ -23,7 +23,9 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 9 | [Shaders](lesson-09-shaders/) | Vertex/fragment shaders, attributes/varyings/uniforms, diffuse+specular lighting, plasma effect |
 
-Coming next: a small complete game.
+| 10 | [A small complete game](lesson-10-complete-game/) | Coin Arena: states, entities, camera, collision, audio, shader background, win/lose/restart |
+
+Series complete. Good next steps: real assets, models/animation, render-texture post-processing, and shipping a build.
 
 ## Setup (macOS)
 
