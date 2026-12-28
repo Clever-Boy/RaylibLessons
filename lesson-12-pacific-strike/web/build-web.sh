@@ -12,15 +12,15 @@ fi
 mkdir -p web/dist
 RAYLIB_LIB="$RAYLIB_WEB_DIR/src/libraylib.web.a"
 [ -f "$RAYLIB_LIB" ] || RAYLIB_LIB="$RAYLIB_WEB_DIR/src/libraylib.a"
-em++ -std=c++17 -O2 -DPLATFORM_WEB \
+em++ -std=c++17 -O2 -DPLATFORM_WEB ${EXTRA_CXXFLAGS:-} \
   main.cpp \
   -I"$RAYLIB_WEB_DIR/src" \
   "$RAYLIB_LIB" \
-  -o web/dist/index.html \
-  --shell-file web/shell.html \
+  -o "${OUT_FILE:-web/dist/index.html}" \
+  --shell-file "${SHELL_FILE:-web/shell.html}" \
   -sUSE_GLFW=3 \
   -sASYNCIFY \
   -sALLOW_MEMORY_GROWTH=1 \
   -sFORCE_FILESYSTEM=1 \
   -sSINGLE_FILE=1
-echo "Built web/dist/index.html"
+echo "Built ${OUT_FILE:-web/dist/index.html}"

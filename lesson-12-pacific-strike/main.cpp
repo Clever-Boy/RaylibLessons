@@ -16,6 +16,26 @@
 #include <cstdint>
 #include <vector>
 
+// Title variants: same game, different name per build.
+// GAME_VARIANT 0 = Pacific Strike 1943, 1 = The Battle of Satewada,
+// 2 = The Battle at DYPATIL.
+#ifndef GAME_VARIANT
+#define GAME_VARIANT 0
+#endif
+#if GAME_VARIANT == 1
+#define GAME_TITLE_LINE1 "THE BATTLE OF"
+#define GAME_TITLE_LINE2 "SATEWADA"
+#define GAME_WINDOW_TITLE "Cleverboy Games - The Battle of Satewada"
+#elif GAME_VARIANT == 2
+#define GAME_TITLE_LINE1 "THE BATTLE AT"
+#define GAME_TITLE_LINE2 "DYPATIL"
+#define GAME_WINDOW_TITLE "Cleverboy Games - The Battle at DYPATIL"
+#else
+#define GAME_TITLE_LINE1 "PACIFIC STRIKE"
+#define GAME_TITLE_LINE2 "1943"
+#define GAME_WINDOW_TITLE "Cleverboy Games - Pacific Strike 1943"
+#endif
+
 namespace {
 constexpr int kW = 480;
 constexpr int kH = 640;
@@ -359,7 +379,7 @@ void DrawCarrier(Vector2 p, float hpFrac) {
 }  // namespace
 
 int main() {
-    InitWindow(kW, kH, "Cleverboy Games - Pacific Strike 1943");
+    InitWindow(kW, kH, GAME_WINDOW_TITLE);
     InitAudioDevice();
     SetTargetFPS(60);
 
@@ -816,8 +836,8 @@ int main() {
         }
         if (state == State::Title) {
             DrawRectangle(0, 120, kW, 330, Fade(BLACK, 0.38f));
-            DrawText("PACIFIC STRIKE", 72, 170, 44, GOLD);
-            DrawText("1943", 190, 222, 44, WHITE);
+            DrawText(GAME_TITLE_LINE1, (kW - MeasureText(GAME_TITLE_LINE1, 40)) / 2, 168, 40, GOLD);
+            DrawText(GAME_TITLE_LINE2, (kW - MeasureText(GAME_TITLE_LINE2, 52)) / 2, 218, 52, WHITE);
             DrawText("Drag / WASD to fly - auto-fire on touch", 58, 300, 19, WHITE);
             DrawText("SPACE fire    X / double-tap bomb", 92, 330, 19, WHITE);
             DrawText("Sink the boss carrier at 60s to win!", 76, 360, 19, SKYBLUE);
