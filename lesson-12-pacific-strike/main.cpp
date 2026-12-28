@@ -30,7 +30,7 @@ struct Enemy {
 enum class PowerKind { Weapon, Shield, Bomb };
 struct Power { Vector2 pos{}; PowerKind kind = PowerKind::Weapon; bool alive = true; };
 struct Particle { Vector2 pos{}; Vector2 vel{}; float life = 0.0f; Color color = ORANGE; };
-enum class State { Title, Playing, Paused, GameOver };
+enum class State { Title, Playing, Paused, GameOver, Victory };
 
 uint32_t rngState = 19430604u;
 float Rand01() {
@@ -393,6 +393,8 @@ int main() {
     float rocketTimer = 0.0f;
     Texture2D carrierSprite = MakeCarrierTexture();
     float bossWarning = 0.0f, bossBurstTimer = 2.0f, bossSpiral = 0.0f;
+    float victoryTimer = -1.0f, totalTime = 0.0f;
+    int kills = 0;
 
     State state = State::Title;
     Vector2 player{240, 540};
@@ -416,6 +418,7 @@ int main() {
         player = {240, 540}; bullets.clear(); enemies.clear(); powers.clear(); particles.clear();
         score = 0; lives = 3; bombs = 2; weapon = 1; elapsed = 0; spawnTimer = 0.5f;
         invuln = 1.0f; shield = 0; carrierSpawned = false; rngState = 19430604u;
+        victoryTimer = -1.0f; totalTime = 0.0f; kills = 0; bossWarning = 0.0f;
         state = State::Playing;
     };
 
@@ -428,13 +431,15 @@ int main() {
         const bool doubleTap = touchPressed && (now - lastTap < 0.35f);
         if (touchPressed) lastTap = now;
 
-        if ((state == State::Title || state == State::GameOver) &&
+        if ((state == State::Title || state == State::GameOver || state == State::Victory) &&
             (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || touchPressed)) reset();
         if (IsKeyPressed(KEY_P) && state == State::Playing) state = State::Paused;
         else if (IsKeyPressed(KEY_P) && state == State::Paused) state = State::Playing;
 
         if (state == State::Playing) {
-            elapsed += dt; scroll += dt * 95.0f;
+            elapsed += dt; totalTime += dt; scroll += dt * 95.0f;
+            if (victoryTimer > 0.0f) { victoryTimer -= dt;
+                if (victoryTimer <= 0.0f) state = State::Victory; }
             invuln = std::max(0.0f, invuln - dt);
             shield = std::max(0.0f, shield - dt);
             shake = std::max(0.0f, shake - dt * 2.0f);
@@ -495,7 +500,7 @@ int main() {
                 carrierSpawned = true;
                 bossWarning = 0.0f; bossBurstTimer = 2.2f;
                 enemies.push_back({{240, -70}, {0, 34}, EnemyKind::Carrier, 160, 0, 0.6f, true});
-            } else if (spawnTimer <= 0.0f && !carrierSpawned) {
+            } else if (spawnTimer <= 0.0f && !carrierSpawned && victoryTimer < 0.0f) {
                 spawnTimer = std::max(0.42f, 1.05f - elapsed * 0.008f);
                 const float roll = Rand01();
                 Enemy e; e.pos = {RandRange(45, kW - 45), -35}; e.t = RandRange(0, 6);
@@ -606,7 +611,7 @@ int main() {
             }
             for (Enemy& e : enemies) {
                 if (e.alive && e.hp <= 0) {
-                    e.alive = false;
+                    e.alive = false; ++kills;
                     score += e.kind == EnemyKind::Carrier ? 5000 :
                              e.kind == EnemyKind::Bomber ? 500 : 100;
                     explode(e.pos, e.kind == EnemyKind::Carrier ? 90 : 22, ORANGE);
@@ -617,7 +622,14 @@ int main() {
                         powers.push_back({e.pos, r < 0.5f ? PowerKind::Weapon :
                                                  r < 0.8f ? PowerKind::Shield : PowerKind::Bomb, true});
                     }
-                    if (e.kind == EnemyKind::Carrier) { carrierSpawned = false; elapsed = 35; }
+                    if (e.kind == EnemyKind::Carrier) {
+                        // Mission complete: big explosion, then victory screen.
+                        victoryTimer = 2.6f; bombFlash = 1.0f;
+                        for (Bullet& b : bullets) if (b.enemy) b.alive = false;
+                        fireHits.push_back({e.pos, 0.0f, 260.0f});
+                        fireHits.push_back({{e.pos.x - 90, e.pos.y}, 0.0f, 170.0f});
+                        fireHits.push_back({{e.pos.x + 90, e.pos.y}, 0.0f, 170.0f});
+                    }
                 }
             }
 
@@ -792,6 +804,9 @@ int main() {
         DrawText("CLEVERBOY GAMES", 132, 6, 20, GOLD);
         DrawText(TextFormat("SCORE %d", score), 14, 30, 18, WHITE);
         DrawText(TextFormat("LIVES %d  BOMBS %d", lives, bombs), 300, 30, 18, WHITE);
+        if (state == State::Playing && !carrierSpawned && victoryTimer < 0)
+            DrawText(TextFormat("Carrier in %ds", std::max(0, 60 - static_cast<int>(elapsed))),
+                     178, 30, 16, SKYBLUE);
 
         if (bossWarning > 0 && state == State::Playing &&
             std::fmod(now * 3.0f, 2.0f) < 1.4f) {
@@ -805,11 +820,21 @@ int main() {
             DrawText("1943", 190, 222, 44, WHITE);
             DrawText("Drag / WASD to fly - auto-fire on touch", 58, 300, 19, WHITE);
             DrawText("SPACE fire    X / double-tap bomb", 92, 330, 19, WHITE);
-            DrawText("Grab P / S / B power-ups. Boss carrier at 60s!", 52, 360, 19, SKYBLUE);
+            DrawText("Sink the boss carrier at 60s to win!", 76, 360, 19, SKYBLUE);
             DrawText("Tap or press ENTER to start", 108, 402, 21, YELLOW);
         } else if (state == State::Paused) {
             DrawRectangle(0, 0, kW, kH, Fade(BLACK, 0.5f));
             DrawText("PAUSED", 178, 290, 40, WHITE);
+        } else if (state == State::Victory) {
+            DrawRectangle(0, 150, kW, 330, Fade(BLACK, 0.58f));
+            DrawText("VICTORY!", 132, 185, 52, GOLD);
+            DrawText("Enemy carrier CV-43 sunk.", 104, 252, 23, WHITE);
+            DrawText(TextFormat("Final score  %d", score), 132, 300, 24, YELLOW);
+            DrawText(TextFormat("Planes down  %d", kills), 142, 336, 22, WHITE);
+            DrawText(TextFormat("Mission time  %d:%02d",
+                                static_cast<int>(totalTime) / 60,
+                                static_cast<int>(totalTime) % 60), 132, 370, 22, WHITE);
+            DrawText("Tap or press ENTER to fly again", 82, 424, 21, SKYBLUE);
         } else if (state == State::GameOver) {
             DrawRectangle(0, 180, kW, 250, Fade(BLACK, 0.55f));
             DrawText("GAME OVER", 128, 230, 44, RED);
