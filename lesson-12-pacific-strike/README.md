@@ -3,13 +3,17 @@
 An original vertical shoot-'em-up in the spirit of classic 1940s arcade
 shmups such as *1943: The Battle of Midway*: scrolling Pacific ocean and
 islands, fighter formations, kamikazes, bombers, power-ups (P weapon /
-S shield / B bomb), wingmen at higher weapon levels, and a carrier boss.
+S shield / B bomb), wingmen at higher weapon levels, and a three-phase
+carrier boss (warning banner at ~56s, aimed turrets, radial bullet bursts
+under 2/3 HP, faster spiral bursts under 1/3 HP).
 
 ## Assets and licensing
 
 No Capcom or *1943* assets are used - those are not freely licensed.
-Every sprite is drawn in code (polygons/ellipses) and every sound is
-generated, so this game needs no external asset files at all.
+Every sprite is original pixel art painted in code into an `Image` and
+uploaded once as a `Texture2D`; the scrolling ocean is a GLSL fragment
+shader (waves, foam, sun glint, bomb flash; GLSL 330 desktop / ES 1.00
+web); every sound is generated. No external asset files at all.
 
 Free alternatives that do exist if you want real sprite art later:
 Kenney's *Pixel Shmup* pack (aircraft/terrain/UI) is CC0 1.0 - free for

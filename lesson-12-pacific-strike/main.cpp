@@ -63,6 +63,163 @@ Sound MakeTone(float f0, float f1, float seconds, float volume, bool noise = fal
     return LoadSoundFromWave(wave);
 }
 
+
+// Ocean fragment shader: animated waves, foam sparkle, sun glint and a
+// bomb/explosion flash uniform. Web uses GLSL ES 1.00, desktop GLSL 330.
+#if defined(PLATFORM_WEB)
+const char* kVertexShader = R"GLSL(
+#version 100
+attribute vec3 vertexPosition;
+attribute vec2 vertexTexCoord;
+attribute vec4 vertexColor;
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+uniform mat4 mvp;
+void main(){ fragTexCoord=vertexTexCoord; fragColor=vertexColor;
+             gl_Position=mvp*vec4(vertexPosition,1.0); }
+)GLSL";
+const char* kOceanShader = R"GLSL(
+#version 100
+precision mediump float;
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float time;
+uniform float scroll;
+uniform float flash;
+void main(){
+  vec2 uv=fragTexCoord;
+  vec2 p=vec2(uv.x*7.0, uv.y*9.0 + scroll*0.012);
+  float wave=sin(p.x*2.1+time*0.7)+sin(p.y*3.0-time*0.9)
+            +sin((p.x+p.y)*1.7+time*0.45);
+  wave=wave/3.0*0.5+0.5;
+  vec3 deep=vec3(0.012,0.16,0.32);
+  vec3 shallow=vec3(0.03,0.42,0.58);
+  vec3 color=mix(deep,shallow,wave);
+  float foam=smoothstep(0.86,0.98,wave);
+  color+=vec3(0.55,0.75,0.80)*foam*0.55;
+  float glint=exp(-abs(uv.x-0.72)*7.0)*pow(wave,4.0);
+  color+=vec3(0.45,0.36,0.16)*glint;
+  color+=vec3(0.55,0.38,0.18)*flash;
+  gl_FragColor=vec4(color,1.0)*texture2D(texture0,uv)*colDiffuse*fragColor;
+}
+)GLSL";
+#else
+const char* kVertexShader = R"GLSL(
+#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec4 vertexColor;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+uniform mat4 mvp;
+void main(){ fragTexCoord=vertexTexCoord; fragColor=vertexColor;
+             gl_Position=mvp*vec4(vertexPosition,1.0); }
+)GLSL";
+const char* kOceanShader = R"GLSL(
+#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float time;
+uniform float scroll;
+uniform float flash;
+void main(){
+  vec2 uv=fragTexCoord;
+  vec2 p=vec2(uv.x*7.0, uv.y*9.0 + scroll*0.012);
+  float wave=sin(p.x*2.1+time*0.7)+sin(p.y*3.0-time*0.9)
+            +sin((p.x+p.y)*1.7+time*0.45);
+  wave=wave/3.0*0.5+0.5;
+  vec3 deep=vec3(0.012,0.16,0.32);
+  vec3 shallow=vec3(0.03,0.42,0.58);
+  vec3 color=mix(deep,shallow,wave);
+  float foam=smoothstep(0.86,0.98,wave);
+  color+=vec3(0.55,0.75,0.80)*foam*0.55;
+  float glint=exp(-abs(uv.x-0.72)*7.0)*pow(wave,4.0);
+  color+=vec3(0.45,0.36,0.16)*glint;
+  color+=vec3(0.55,0.38,0.18)*flash;
+  finalColor=vec4(color,1.0)*texture(texture0,uv)*colDiffuse*fragColor;
+}
+)GLSL";
+#endif
+
+// Original pixel-art sprites, painted into an Image then uploaded once as a
+// Texture2D (Lesson 3/4 pattern). Palette letters: B body, W wing, D dark,
+// C canopy, A accent, P propeller.
+Texture2D MakePlaneTexture(Color body, Color wing, Color accent) {
+    static const char* rows[] = {
+        "...........PP...........",
+        "..........BBBB..........",
+        "..........BBBB..........",
+        ".........BBBBBB.........",
+        ".........BCCCCB.........",
+        ".........BCCCCB.........",
+        "........BBBBBBBB........",
+        "..WWWWWWBBBBBBBBWWWWWW..",
+        ".WWWWWWWBBBBBBBBWWWWWWW.",
+        ".WWAAWW.BBBBBBBB.WWAAWW.",
+        "..WWWW..BBBBBBBB..WWWW..",
+        "........BBBBBBBB........",
+        ".........BBBBBB.........",
+        ".........BBBBBB.........",
+        "......WW.BBBBBB.WW......",
+        ".....WWWWBBBBBBWWWW.....",
+        "....WWWW.BBBBBB.WWWW....",
+        ".........BBBBBB.........",
+        "..........DDDD..........",
+    };
+    const int cell = 3, w = 24 * cell, h = 19 * cell;
+    Image img = GenImageColor(w, h, BLANK);
+    for (int y = 0; y < 19; ++y)
+        for (int x = 0; x < 24; ++x) {
+            Color c = BLANK;
+            switch (rows[y][x]) {
+                case 'B': c = body; break;
+                case 'W': c = wing; break;
+                case 'A': c = accent; break;
+                case 'C': c = Color{120, 205, 245, 255}; break;
+                case 'D': c = Color{35, 40, 48, 255}; break;
+                case 'P': c = Color{220, 220, 220, 255}; break;
+                default: break;
+            }
+            if (c.a > 0) ImageDrawRectangle(&img, x*cell, y*cell, cell, cell, c);
+        }
+    Texture2D tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    SetTextureFilter(tex, TEXTURE_FILTER_POINT);
+    return tex;
+}
+
+Texture2D MakeCarrierTexture() {
+    Image img = GenImageColor(220, 96, BLANK);
+    ImageDrawRectangle(&img, 8, 10, 204, 76, Color{66, 76, 88, 255});
+    ImageDrawRectangle(&img, 20, 20, 180, 56, Color{98, 106, 114, 255});
+    for (int x = 34; x < 200; x += 24)
+        ImageDrawRectangle(&img, x, 22, 4, 52, Color{225, 225, 215, 255});
+    ImageDrawRectangle(&img, 158, 24, 30, 48, Color{52, 60, 70, 255});
+    ImageDrawCircle(&img, 42, 48, 13, Color{150, 58, 48, 255});
+    ImageDrawCircle(&img, 42, 48, 6, Color{40, 44, 52, 255});
+    ImageDrawCircle(&img, 118, 48, 13, Color{150, 58, 48, 255});
+    ImageDrawCircle(&img, 118, 48, 6, Color{40, 44, 52, 255});
+    for (int i = 0; i < 5; ++i)
+        ImageDrawCircle(&img, 52 + i*24, 66, 5, Color{210, 190, 90, 255});
+    Texture2D tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    SetTextureFilter(tex, TEXTURE_FILTER_POINT);
+    return tex;
+}
+
+void DrawSprite(Texture2D tex, Vector2 center, float width, bool flip, float rotation) {
+    const float height = width * static_cast<float>(tex.height) / static_cast<float>(tex.width);
+    Rectangle source{0, 0, static_cast<float>(tex.width),
+                     flip ? -static_cast<float>(tex.height) : static_cast<float>(tex.height)};
+    Rectangle dest{center.x, center.y, width, height};
+    DrawTexturePro(tex, source, dest, {width/2, height/2}, rotation, WHITE);
+}
+
 void DrawPlane(Vector2 p, float scale, Color body, Color wing, bool flip, float bank) {
     const float d = flip ? -1.0f : 1.0f;
     const float b = bank * scale;
@@ -108,6 +265,26 @@ int main() {
     Sound hit = MakeTone(220, 90, 0.18f, 0.4f, true);
     Sound powerSnd = MakeTone(523, 1046, 0.22f, 0.3f);
     Sound bombSnd = MakeTone(90, 28, 0.8f, 0.7f, true);
+
+    Shader ocean = LoadShaderFromMemory(kVertexShader, kOceanShader);
+    const int locTime = GetShaderLocation(ocean, "time");
+    const int locScroll = GetShaderLocation(ocean, "scroll");
+    const int locFlash = GetShaderLocation(ocean, "flash");
+    Image whiteImg = GenImageColor(1, 1, WHITE);
+    Texture2D whiteTex = LoadTextureFromImage(whiteImg);
+    UnloadImage(whiteImg);
+    Texture2D playerSprite = MakePlaneTexture(Color{58, 104, 150, 255},
+                                              Color{40, 78, 116, 255}, GOLD);
+    Texture2D fighterSprite = MakePlaneTexture(Color{116, 126, 94, 255},
+                                               Color{88, 100, 70, 255},
+                                               Color{178, 52, 44, 255});
+    Texture2D kamikazeSprite = MakePlaneTexture(Color{172, 66, 52, 255},
+                                                Color{132, 46, 40, 255}, WHITE);
+    Texture2D bomberSprite = MakePlaneTexture(Color{94, 106, 74, 255},
+                                              Color{70, 84, 56, 255},
+                                              Color{178, 52, 44, 255});
+    Texture2D carrierSprite = MakeCarrierTexture();
+    float bossWarning = 0.0f, bossBurstTimer = 2.0f, bossSpiral = 0.0f;
 
     State state = State::Title;
     Vector2 player{240, 540};
@@ -197,10 +374,12 @@ int main() {
             }
 
             spawnTimer -= dt;
-            const bool bossTime = elapsed > 75.0f && !carrierSpawned;
+            if (elapsed > 56.0f && elapsed <= 60.0f && !carrierSpawned) bossWarning = 1.0f;
+            const bool bossTime = elapsed > 60.0f && !carrierSpawned;
             if (bossTime) {
                 carrierSpawned = true;
-                enemies.push_back({{240, -70}, {0, 34}, EnemyKind::Carrier, 140, 0, 0.6f, true});
+                bossWarning = 0.0f; bossBurstTimer = 2.2f;
+                enemies.push_back({{240, -70}, {0, 34}, EnemyKind::Carrier, 160, 0, 0.6f, true});
             } else if (spawnTimer <= 0.0f && !carrierSpawned) {
                 spawnTimer = std::max(0.42f, 1.05f - elapsed * 0.008f);
                 const float roll = Rand01();
@@ -246,6 +425,20 @@ int main() {
                     bullets.push_back({from, {d.x/len*sp, d.y/len*sp}, true, true});
                     if (e.kind == EnemyKind::Carrier)
                         bullets.push_back({from, {d.x/len*sp - 55, d.y/len*sp}, true, true});
+                }
+                if (e.kind == EnemyKind::Carrier && e.pos.y >= 90) {
+                    bossBurstTimer -= dt;
+                    if (e.hp < 107 && bossBurstTimer <= 0.0f) {
+                        bossBurstTimer = e.hp < 54 ? 1.5f : 2.3f;
+                        const int shots = e.hp < 54 ? 18 : 12;
+                        for (int i = 0; i < shots; ++i) {
+                            const float a = bossSpiral + i * 2.0f * PI / shots;
+                            bullets.push_back({e.pos, {std::cos(a)*150.0f,
+                                                       std::sin(a)*150.0f + 55.0f}, true, true});
+                        }
+                        bossSpiral += 0.45f;
+                        PlaySound(hit);
+                    }
                 }
                 if (e.pos.y > kH + 70) e.alive = false;
             }
@@ -336,14 +529,16 @@ int main() {
         BeginDrawing();
         const float sx = shake > 0 ? RandRange(-7, 7) * shake : 0;
         const float sy = shake > 0 ? RandRange(-7, 7) * shake : 0;
-        // Scrolling Pacific: deep water, foam streaks, islands, cloud shadows.
+        // Scrolling Pacific painted by the ocean fragment shader.
         ClearBackground(Color{8, 62, 105, 255});
-        for (int i = 0; i < 42; ++i) {
-            const float x = static_cast<float>((i * 137) % kW);
-            const float y = std::fmod(static_cast<float>(i * 89) + scroll * (1.0f + (i % 3) * 0.25f),
-                                      static_cast<float>(kH + 40)) - 20;
-            DrawLineEx({x + sx, y + sy}, {x + 22 + sx, y + 5 + sy}, 2,
-                       Fade(Color{120, 210, 235, 255}, 0.28f));
+        {
+            const float t = static_cast<float>(GetTime());
+            SetShaderValue(ocean, locTime, &t, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(ocean, locScroll, &scroll, SHADER_UNIFORM_FLOAT);
+            SetShaderValue(ocean, locFlash, &bombFlash, SHADER_UNIFORM_FLOAT);
+            BeginShaderMode(ocean);
+            DrawTexturePro(whiteTex, {0, 0, 1, 1}, {0, 0, kW, kH}, {0, 0}, 0, WHITE);
+            EndShaderMode();
         }
         for (int i = 0; i < 4; ++i) {
             const float x = 70.0f + static_cast<float>((i * 173) % 340);
@@ -367,27 +562,31 @@ int main() {
         }
         for (const Enemy& e : enemies) {
             Vector2 p{e.pos.x + sx, e.pos.y + sy};
-            if (e.kind == EnemyKind::Carrier) DrawCarrier(p, static_cast<float>(e.hp) / 140.0f);
+            if (e.kind == EnemyKind::Carrier) {
+                DrawSprite(carrierSprite, p, 228.0f, false, 0);
+                DrawRectangle(static_cast<int>(p.x - 95), static_cast<int>(p.y - 62), 190, 9,
+                              Fade(BLACK, 0.55f));
+                DrawRectangle(static_cast<int>(p.x - 95), static_cast<int>(p.y - 62),
+                              static_cast<int>(190 * std::clamp(e.hp / 160.0f, 0.0f, 1.0f)), 9,
+                              e.hp < 54 ? RED : ORANGE);
+                DrawText("BOSS - ENEMY CARRIER", static_cast<int>(p.x - 82),
+                         static_cast<int>(p.y - 82), 16, GOLD);
+            }
             else if (e.kind == EnemyKind::Bomber)
-                DrawPlane(p, 1.45f, Color{92, 104, 72, 255}, Color{70, 84, 56, 255}, true, 0);
+                DrawSprite(bomberSprite, p, 104.0f, true, 0);
             else if (e.kind == EnemyKind::Kamikaze)
-                DrawPlane(p, 0.85f, Color{168, 64, 52, 255}, Color{128, 44, 40, 255}, true,
-                          std::sin(e.t * 9.0f) * 5.0f);
+                DrawSprite(kamikazeSprite, p, 62.0f, true, std::sin(e.t * 9.0f) * 7.0f);
             else
-                DrawPlane(p, 0.95f, Color{112, 122, 92, 255}, Color{86, 98, 68, 255}, true,
-                          std::sin(e.t * 2.4f) * 6.0f);
+                DrawSprite(fighterSprite, p, 70.0f, true, std::sin(e.t * 2.4f) * 8.0f);
         }
         if (state != State::Title && !(invuln > 0 && std::fmod(now * 12.0f, 2.0f) < 1.0f)) {
             if (weapon >= 2) {  // wingmen at weapon level 2+
-                DrawPlane({player.x - 44 + sx, player.y + 24 + sy}, 0.62f,
-                          Color{70, 110, 150, 255}, Color{52, 88, 124, 255}, false, 0);
-                DrawPlane({player.x + 44 + sx, player.y + 24 + sy}, 0.62f,
-                          Color{70, 110, 150, 255}, Color{52, 88, 124, 255}, false, 0);
+                DrawSprite(playerSprite, {player.x - 44 + sx, player.y + 24 + sy}, 46.0f, false, 0);
+                DrawSprite(playerSprite, {player.x + 44 + sx, player.y + 24 + sy}, 46.0f, false, 0);
             }
-            DrawPlane({player.x + sx, player.y + sy}, 1.0f, Color{52, 96, 142, 255},
-                      Color{38, 74, 112, 255}, false,
-                      (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) ? -6.0f :
-                      (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) ? 6.0f : 0.0f);
+            DrawSprite(playerSprite, {player.x + sx, player.y + sy}, 72.0f, false,
+                       (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) ? -9.0f :
+                       (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) ? 9.0f : 0.0f);
             if (shield > 0)
                 DrawCircleLines(static_cast<int>(player.x + sx), static_cast<int>(player.y + sy),
                                 36, Fade(SKYBLUE, 0.75f));
@@ -406,13 +605,19 @@ int main() {
         DrawText(TextFormat("SCORE %d", score), 14, 30, 18, WHITE);
         DrawText(TextFormat("LIVES %d  BOMBS %d", lives, bombs), 300, 30, 18, WHITE);
 
+        if (bossWarning > 0 && state == State::Playing &&
+            std::fmod(now * 3.0f, 2.0f) < 1.4f) {
+            DrawRectangle(0, 250, kW, 64, Fade(RED, 0.75f));
+            DrawText("WARNING", 168, 258, 34, WHITE);
+            DrawText("Enemy carrier approaching!", 112, 292, 19, YELLOW);
+        }
         if (state == State::Title) {
             DrawRectangle(0, 120, kW, 330, Fade(BLACK, 0.38f));
             DrawText("PACIFIC STRIKE", 72, 170, 44, GOLD);
             DrawText("1943", 190, 222, 44, WHITE);
             DrawText("Drag / WASD to fly - auto-fire on touch", 58, 300, 19, WHITE);
             DrawText("SPACE fire    X / double-tap bomb", 92, 330, 19, WHITE);
-            DrawText("Grab P / S / B power-ups. Sink the carrier!", 62, 360, 19, SKYBLUE);
+            DrawText("Grab P / S / B power-ups. Boss carrier at 60s!", 52, 360, 19, SKYBLUE);
             DrawText("Tap or press ENTER to start", 108, 402, 21, YELLOW);
         } else if (state == State::Paused) {
             DrawRectangle(0, 0, kW, kH, Fade(BLACK, 0.5f));
@@ -426,6 +631,10 @@ int main() {
         EndDrawing();
     }
 
+    UnloadTexture(playerSprite); UnloadTexture(fighterSprite);
+    UnloadTexture(kamikazeSprite); UnloadTexture(bomberSprite);
+    UnloadTexture(carrierSprite); UnloadTexture(whiteTex);
+    UnloadShader(ocean);
     UnloadSound(shoot); UnloadSound(boom); UnloadSound(hit);
     UnloadSound(powerSnd); UnloadSound(bombSnd);
     CloseAudioDevice();
