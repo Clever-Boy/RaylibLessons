@@ -251,21 +251,67 @@ Texture2D MakePlaneTexture(Color body, Color wing, Color accent) {
 }
 
 Texture2D MakeCarrierTexture() {
-    Image img = GenImageColor(220, 96, BLANK);
-    ImageDrawRectangle(&img, 8, 10, 204, 76, Color{66, 76, 88, 255});
-    ImageDrawRectangle(&img, 20, 20, 180, 56, Color{98, 106, 114, 255});
-    for (int x = 34; x < 200; x += 24)
-        ImageDrawRectangle(&img, x, 22, 4, 52, Color{225, 225, 215, 255});
-    ImageDrawRectangle(&img, 158, 24, 30, 48, Color{52, 60, 70, 255});
-    ImageDrawCircle(&img, 42, 48, 13, Color{150, 58, 48, 255});
-    ImageDrawCircle(&img, 42, 48, 6, Color{40, 44, 52, 255});
-    ImageDrawCircle(&img, 118, 48, 13, Color{150, 58, 48, 255});
-    ImageDrawCircle(&img, 118, 48, 6, Color{40, 44, 52, 255});
+    // Detailed top-down carrier, painted at 2x and drawn large so the boss
+    // reads clearly: hull, angled flight deck, island tower, turrets.
+    Image img = GenImageColor(360, 190, BLANK);
+    const Color hull{44, 54, 66, 255}, hullEdge{24, 30, 40, 255};
+    const Color deck{104, 112, 118, 255}, deckDark{82, 90, 98, 255};
+    const Color stripe{240, 238, 220, 255}, yellow{250, 205, 70, 255};
+    const Color red{178, 52, 44, 255}, steel{58, 66, 76, 255};
+    // Hull with pointed bow (right) and square stern (left), dark outline.
+    ImageDrawTriangle(&img, {300, 28}, {356, 95}, {300, 162}, hullEdge);
+    ImageDrawRectangle(&img, 14, 28, 292, 134, hullEdge);
+    ImageDrawTriangle(&img, {298, 36}, {346, 95}, {298, 154}, hull);
+    ImageDrawRectangle(&img, 22, 36, 282, 118, hull);
+    // Flight deck.
+    ImageDrawTriangle(&img, {292, 46}, {334, 95}, {292, 144}, deckDark);
+    ImageDrawRectangle(&img, 34, 46, 264, 98, deck);
+    for (int x = 48; x < 292; x += 26)  // deck panel seams
+        ImageDrawLineEx(&img, {static_cast<float>(x), 48}, {static_cast<float>(x), 142}, 2,
+                        Fade(deckDark, 0.7f));
+    // Runway centerline + edge stripes + landing threshold.
+    for (int x = 44; x < 300; x += 34)
+        ImageDrawRectangle(&img, x, 91, 20, 7, stripe);
+    ImageDrawRectangle(&img, 38, 52, 262, 5, yellow);
+    ImageDrawRectangle(&img, 38, 133, 262, 5, yellow);
     for (int i = 0; i < 5; ++i)
-        ImageDrawCircle(&img, 52 + i*24, 66, 5, Color{210, 190, 90, 255});
+        ImageDrawRectangle(&img, 44 + i * 12, 66, 7, 58, stripe);
+    // Red/white bow warning chevrons.
+    for (int i = 0; i < 4; ++i) {
+        ImageDrawLineEx(&img, {300.0f + i * 9, 62.0f + i * 7},
+                        {318.0f + i * 6, 95}, 5, i % 2 ? stripe : red);
+        ImageDrawLineEx(&img, {300.0f + i * 9, 128.0f - i * 7},
+                        {318.0f + i * 6, 95}, 5, i % 2 ? stripe : red);
+    }
+    // Island tower (starboard side) with bridge windows and mast.
+    ImageDrawRectangle(&img, 196, 52, 58, 34, steel);
+    ImageDrawRectangle(&img, 204, 58, 42, 12, Color{120, 205, 245, 255});
+    ImageDrawRectangle(&img, 204, 74, 42, 6, hullEdge);
+    ImageDrawLineEx(&img, {225, 52}, {225, 24}, 4, hullEdge);
+    ImageDrawCircle(&img, 225, 22, 6, red);
+    ImageDrawLineEx(&img, {206, 34}, {244, 34}, 3, hullEdge);
+    // Two gun turrets with barrels, AA mounts, deck crates and life rings.
+    for (int cx : {78, 168}) {
+        ImageDrawCircle(&img, cx, 118, 20, steel);
+        ImageDrawCircle(&img, cx, 118, 13, Color{76, 86, 98, 255});
+        ImageDrawLineEx(&img, {static_cast<float>(cx - 6), 124},
+                        {static_cast<float>(cx - 22), 152}, 6, hullEdge);
+        ImageDrawLineEx(&img, {static_cast<float>(cx + 6), 124},
+                        {static_cast<float>(cx + 14), 154}, 6, hullEdge);
+        ImageDrawCircle(&img, cx, 118, 5, red);
+    }
+    for (int i = 0; i < 6; ++i) {
+        ImageDrawCircle(&img, 52 + i * 44, 40, 7, steel);
+        ImageDrawCircle(&img, 52 + i * 44, 150, 7, steel);
+    }
+    for (int i = 0; i < 4; ++i)
+        ImageDrawRectangle(&img, 118 + i * 22, 56, 16, 14,
+                           i % 2 ? Color{150, 118, 72, 255} : Color{120, 96, 58, 255});
+    ImageDrawCircleLines(&img, 282, 66, 9, stripe);
+    ImageDrawCircleLines(&img, 282, 124, 9, stripe);
     Texture2D tex = LoadTextureFromImage(img);
     UnloadImage(img);
-    SetTextureFilter(tex, TEXTURE_FILTER_POINT);
+    SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
     return tex;
 }
 
@@ -478,7 +524,7 @@ int main() {
                 } else if (e.kind == EnemyKind::Bomber) {
                     e.pos.y += e.vel.y * dt;
                 } else {  // Carrier parks near the top and strafes slowly.
-                    if (e.pos.y < 92) e.pos.y += e.vel.y * dt;
+                    if (e.pos.y < 168) e.pos.y += e.vel.y * dt;
                     e.pos.x = 240 + std::sin(e.t * 0.45f) * 85.0f;
                 }
                 e.fireTimer -= dt;
@@ -498,7 +544,7 @@ int main() {
                         Rand01() < 0.45f)
                         bullets.push_back({{e.pos.x - 40, e.pos.y + 18}, {-60, 150}, true, true, true});
                 }
-                if (e.kind == EnemyKind::Carrier && e.pos.y >= 90) {
+                if (e.kind == EnemyKind::Carrier && e.pos.y >= 160) {
                     bossBurstTimer -= dt;
                     if (e.hp < 107 && bossBurstTimer <= 0.0f) {
                         bossBurstTimer = e.hp < 54 ? 1.5f : 2.3f;
@@ -546,7 +592,7 @@ int main() {
                 if (!b.alive || b.enemy) continue;
                 for (Enemy& e : enemies) {
                     if (!e.alive) continue;
-                    const float r = e.kind == EnemyKind::Carrier ? 92.0f :
+                    const float r = e.kind == EnemyKind::Carrier ? 128.0f :
                                     e.kind == EnemyKind::Bomber ? 34.0f : 22.0f;
                     const float dx = b.pos.x - e.pos.x, dy = b.pos.y - e.pos.y;
                     if (dx*dx + dy*dy < r*r) {
@@ -661,14 +707,24 @@ int main() {
         for (const Enemy& e : enemies) {
             Vector2 p{e.pos.x + sx, e.pos.y + sy};
             if (e.kind == EnemyKind::Carrier) {
-                DrawSprite(carrierSprite, p, 228.0f, false, 0);
-                DrawRectangle(static_cast<int>(p.x - 95), static_cast<int>(p.y - 62), 190, 9,
+                DrawEllipse(static_cast<int>(p.x + 8), static_cast<int>(p.y + 14), 168, 74,
+                            Fade(BLACK, 0.30f));
+                for (int i = 0; i < 5; ++i)  // foam wake trailing the hull
+                    DrawLineEx({p.x - 150 - i * 16, p.y - 46 + i * 6},
+                               {p.x - 196 - i * 22, p.y - 62 + i * 10}, 3,
+                               Fade(WHITE, 0.35f - i * 0.05f));
+                DrawSprite(carrierSprite, p, 336.0f, false, 0);
+                DrawSprite(kamikazeSprite, {p.x - 104, p.y - 26}, 34.0f, false, 90);
+                DrawSprite(fighterSprite, {p.x - 62, p.y + 30}, 34.0f, false, 90);
+                DrawText("CV-43", static_cast<int>(p.x + 96), static_cast<int>(p.y - 34),
+                         22, Fade(WHITE, 0.9f));
+                DrawRectangle(static_cast<int>(p.x - 130), static_cast<int>(p.y - 96), 260, 11,
                               Fade(BLACK, 0.55f));
-                DrawRectangle(static_cast<int>(p.x - 95), static_cast<int>(p.y - 62),
-                              static_cast<int>(190 * std::clamp(e.hp / 160.0f, 0.0f, 1.0f)), 9,
+                DrawRectangle(static_cast<int>(p.x - 130), static_cast<int>(p.y - 96),
+                              static_cast<int>(260 * std::clamp(e.hp / 160.0f, 0.0f, 1.0f)), 11,
                               e.hp < 54 ? RED : ORANGE);
-                DrawText("BOSS - ENEMY CARRIER", static_cast<int>(p.x - 82),
-                         static_cast<int>(p.y - 82), 16, GOLD);
+                DrawText("BOSS - ENEMY CARRIER CV-43", static_cast<int>(p.x - 118),
+                         static_cast<int>(p.y - 120), 19, GOLD);
             }
             else if (e.kind == EnemyKind::Bomber)
                 DrawSprite(bomberSprite, p, 104.0f, true, 0);
