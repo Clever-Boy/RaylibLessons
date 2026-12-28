@@ -1,0 +1,41 @@
+# Bonus Lesson 12 - Pacific Strike 1943
+
+An original vertical shoot-'em-up in the spirit of classic 1940s arcade
+shmups such as *1943: The Battle of Midway*: scrolling Pacific ocean and
+islands, fighter formations, kamikazes, bombers, power-ups (P weapon /
+S shield / B bomb), wingmen at higher weapon levels, and a carrier boss.
+
+## Assets and licensing
+
+No Capcom or *1943* assets are used - those are not freely licensed.
+Every sprite is drawn in code (polygons/ellipses) and every sound is
+generated, so this game needs no external asset files at all.
+
+Free alternatives that do exist if you want real sprite art later:
+Kenney's *Pixel Shmup* pack (aircraft/terrain/UI) is CC0 1.0 - free for
+any project including commercial, attribution appreciated but not
+required: https://kenney-assets.itch.io/pixel-shmup
+
+## Controls
+
+- WASD/arrows or drag (touch/mouse) to fly; touch auto-fires
+- Hold SPACE/Z to fire, X or double-tap for a bomb, P pause
+- ENTER/tap to start and restart
+
+## Build (macOS)
+
+```sh
+clang++ -std=c++17 main.cpp -o game $(pkg-config --cflags --libs raylib) \
+  -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+./game
+```
+
+## Mobile / web
+
+Same source builds with Emscripten (needs `emcc` + raylib `PLATFORM_WEB`):
+
+```sh
+RAYLIB_WEB_DIR=/path/to/raylib ./web/build-web.sh
+```
+
+Published at https://clever-boy.github.io/RaylibLessons/pacific-strike/
