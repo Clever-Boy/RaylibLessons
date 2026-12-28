@@ -10,15 +10,19 @@ under 2/3 HP, faster spiral bursts under 1/3 HP).
 ## Assets and licensing
 
 No Capcom or *1943* assets are used - those are not freely licensed.
-Every sprite is original pixel art painted in code into an `Image` and
-uploaded once as a `Texture2D`; the scrolling ocean is a GLSL fragment
-shader (waves, foam, sun glint, bomb flash; GLSL 330 desktop / ES 1.00
-web); every sound is generated. No external asset files at all.
+Sprites are from Kenney's *Pixel Shmup* pack (CC0 1.0 - free for any
+project including commercial, attribution appreciated but not required):
+player/enemy ships, island terrain, rockets and bullets. They are embedded
+as byte arrays in `kenney_sprites.h` (license in
+`assets/KENNEY_LICENSE.txt`) so the single-file web build needs no asset
+requests: https://kenney-assets.itch.io/pixel-shmup
 
-Free alternatives that do exist if you want real sprite art later:
-Kenney's *Pixel Shmup* pack (aircraft/terrain/UI) is CC0 1.0 - free for
-any project including commercial, attribution appreciated but not
-required: https://kenney-assets.itch.io/pixel-shmup
+The scrolling ocean is a GLSL fragment shader (waves, foam, sun glint,
+bomb flash) and bullet impacts - including hits on the boss, which burns
+continuously once badly damaged - use an additive procedural fire shader.
+Both are GLSL 330 on desktop / ES 1.00 on web. Sounds are generated.
+Homing rockets: yours at weapon level 2+, enemy rockets from bombers and
+the carrier.
 
 ## Controls
 

@@ -9,6 +9,7 @@
 // X or double-tap for a bomb, P pause, ENTER/tap to start/restart.
 
 #include "raylib.h"
+#include "kenney_sprites.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,8 @@ namespace {
 constexpr int kW = 480;
 constexpr int kH = 640;
 
-struct Bullet { Vector2 pos{}; Vector2 vel{}; bool enemy = false; bool alive = true; };
+struct Bullet { Vector2 pos{}; Vector2 vel{}; bool enemy = false; bool alive = true; bool rocket = false; };
+struct FireHit { Vector2 pos{}; float age = 0.0f; float size = 46.0f; };
 enum class EnemyKind { Fighter, Bomber, Kamikaze, Carrier };
 struct Enemy {
     Vector2 pos{}; Vector2 vel{}; EnemyKind kind = EnemyKind::Fighter;
@@ -145,6 +147,61 @@ void main(){
 }
 )GLSL";
 #endif
+
+
+// Fire shader for bullet impacts (and boss damage): procedural flames with
+// radial falloff, driven by an age uniform. Drawn additively.
+#if defined(PLATFORM_WEB)
+const char* kFireShader = R"GLSL(
+#version 100
+precision mediump float;
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float time;
+uniform float age;
+void main(){
+  vec2 uv=fragTexCoord*2.0-1.0;
+  float r=length(uv);
+  float n=sin(uv.x*9.0+time*22.0)*sin(uv.y*11.0-time*27.0)
+         +sin((uv.x-uv.y)*14.0+time*31.0);
+  float flame=smoothstep(1.0,0.05,r+n*0.14)*(1.0-age);
+  vec3 color=mix(vec3(0.65,0.08,0.0),vec3(1.0,0.45,0.05),flame);
+  color=mix(color,vec3(1.0,0.9,0.45),pow(flame,3.0));
+  gl_FragColor=vec4(color*flame*1.6,flame)*texture2D(texture0,fragTexCoord)*colDiffuse*fragColor;
+}
+)GLSL";
+#else
+const char* kFireShader = R"GLSL(
+#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float time;
+uniform float age;
+void main(){
+  vec2 uv=fragTexCoord*2.0-1.0;
+  float r=length(uv);
+  float n=sin(uv.x*9.0+time*22.0)*sin(uv.y*11.0-time*27.0)
+         +sin((uv.x-uv.y)*14.0+time*31.0);
+  float flame=smoothstep(1.0,0.05,r+n*0.14)*(1.0-age);
+  vec3 color=mix(vec3(0.65,0.08,0.0),vec3(1.0,0.45,0.05),flame);
+  color=mix(color,vec3(1.0,0.9,0.45),pow(flame,3.0));
+  finalColor=vec4(color*flame*1.6,flame)*texture(texture0,fragTexCoord)*colDiffuse*fragColor;
+}
+)GLSL";
+#endif
+
+Texture2D LoadKenneySprite(const unsigned char* data, std::size_t size) {
+    Image img = LoadImageFromMemory(".png", data, static_cast<int>(size));
+    Texture2D tex = LoadTextureFromImage(img);
+    UnloadImage(img);
+    SetTextureFilter(tex, TEXTURE_FILTER_POINT);
+    return tex;
+}
 
 // Original pixel-art sprites, painted into an Image then uploaded once as a
 // Texture2D (Lesson 3/4 pattern). Palette letters: B body, W wing, D dark,
@@ -273,16 +330,21 @@ int main() {
     Image whiteImg = GenImageColor(1, 1, WHITE);
     Texture2D whiteTex = LoadTextureFromImage(whiteImg);
     UnloadImage(whiteImg);
-    Texture2D playerSprite = MakePlaneTexture(Color{58, 104, 150, 255},
-                                              Color{40, 78, 116, 255}, GOLD);
-    Texture2D fighterSprite = MakePlaneTexture(Color{116, 126, 94, 255},
-                                               Color{88, 100, 70, 255},
-                                               Color{178, 52, 44, 255});
-    Texture2D kamikazeSprite = MakePlaneTexture(Color{172, 66, 52, 255},
-                                                Color{132, 46, 40, 255}, WHITE);
-    Texture2D bomberSprite = MakePlaneTexture(Color{94, 106, 74, 255},
-                                              Color{70, 84, 56, 255},
-                                              Color{178, 52, 44, 255});
+    // Kenney Pixel Shmup sprites (CC0), embedded from assets/.
+    Texture2D playerSprite = LoadKenneySprite(kenney::ship_player, kenney::ship_player_size);
+    Texture2D fighterSprite = LoadKenneySprite(kenney::ship_green, kenney::ship_green_size);
+    Texture2D kamikazeSprite = LoadKenneySprite(kenney::ship_red, kenney::ship_red_size);
+    Texture2D bomberSprite = LoadKenneySprite(kenney::ship_yellow, kenney::ship_yellow_size);
+    Texture2D rocketSprite = LoadKenneySprite(kenney::rocket, kenney::rocket_size);
+    Texture2D enemyRocketSprite = LoadKenneySprite(kenney::rocket_red, kenney::rocket_red_size);
+    Texture2D bulletSprite = LoadKenneySprite(kenney::bullet, kenney::bullet_size);
+    Texture2D islandGreen = LoadKenneySprite(kenney::island_green, kenney::island_green_size);
+    Texture2D islandBrown = LoadKenneySprite(kenney::island_brown, kenney::island_brown_size);
+    Shader fire = LoadShaderFromMemory(kVertexShader, kFireShader);
+    const int locFireTime = GetShaderLocation(fire, "time");
+    const int locFireAge = GetShaderLocation(fire, "age");
+    std::vector<FireHit> fireHits;
+    float rocketTimer = 0.0f;
     Texture2D carrierSprite = MakeCarrierTexture();
     float bossWarning = 0.0f, bossBurstTimer = 2.0f, bossSpiral = 0.0f;
 
@@ -347,6 +409,13 @@ int main() {
             player.x = std::clamp(player.x, 28.0f, kW - 28.0f);
             player.y = std::clamp(player.y, 90.0f, kH - 36.0f);
 
+            rocketTimer -= dt;
+            if (weapon >= 2 && rocketTimer <= 0.0f &&
+                (IsKeyDown(KEY_SPACE) || IsKeyDown(KEY_Z) || touchDown)) {
+                rocketTimer = 0.55f;
+                bullets.push_back({{player.x - 22, player.y - 6}, {-70, -330}, false, true, true});
+                bullets.push_back({{player.x + 22, player.y - 6}, {70, -330}, false, true, true});
+            }
             const bool firing = IsKeyDown(KEY_SPACE) || IsKeyDown(KEY_Z) || touchDown ||
                                 IsMouseButtonDown(MOUSE_BUTTON_LEFT);
             fireTimer -= dt;
@@ -425,6 +494,9 @@ int main() {
                     bullets.push_back({from, {d.x/len*sp, d.y/len*sp}, true, true});
                     if (e.kind == EnemyKind::Carrier)
                         bullets.push_back({from, {d.x/len*sp - 55, d.y/len*sp}, true, true});
+                    if ((e.kind == EnemyKind::Carrier || e.kind == EnemyKind::Bomber) &&
+                        Rand01() < 0.45f)
+                        bullets.push_back({{e.pos.x - 40, e.pos.y + 18}, {-60, 150}, true, true, true});
                 }
                 if (e.kind == EnemyKind::Carrier && e.pos.y >= 90) {
                     bossBurstTimer -= dt;
@@ -444,6 +516,28 @@ int main() {
             }
 
             for (Bullet& b : bullets) {
+                if (b.rocket) {  // gentle homing: rockets curve toward their target
+                    Vector2 target = player;
+                    if (!b.enemy) {
+                        float best = 1e9f;
+                        for (const Enemy& e : enemies) {
+                            const float dx = e.pos.x - b.pos.x, dy = e.pos.y - b.pos.y;
+                            const float d2 = dx*dx + dy*dy;
+                            if (d2 < best) { best = d2; target = e.pos; }
+                        }
+                    }
+                    Vector2 d{target.x - b.pos.x, target.y - b.pos.y};
+                    const float len = std::max(1.0f, std::sqrt(d.x*d.x + d.y*d.y));
+                    const float turn = b.enemy ? 260.0f : 420.0f;
+                    b.vel.x += d.x / len * turn * dt;
+                    b.vel.y += d.y / len * turn * dt;
+                    const float sp = std::sqrt(b.vel.x*b.vel.x + b.vel.y*b.vel.y);
+                    const float cap = b.enemy ? 265.0f : 430.0f;
+                    if (sp > cap) { b.vel.x *= cap/sp; b.vel.y *= cap/sp; }
+                    if (Rand01() < 0.7f)
+                        particles.push_back({b.pos, {RandRange(-18,18), RandRange(25,70)},
+                                             0.32f, Color{255, 150, 60, 255}});
+                }
                 b.pos.x += b.vel.x * dt; b.pos.y += b.vel.y * dt;
                 if (b.pos.y < -30 || b.pos.y > kH + 30 || b.pos.x < -30 || b.pos.x > kW + 30)
                     b.alive = false;
@@ -456,7 +550,9 @@ int main() {
                                     e.kind == EnemyKind::Bomber ? 34.0f : 22.0f;
                     const float dx = b.pos.x - e.pos.x, dy = b.pos.y - e.pos.y;
                     if (dx*dx + dy*dy < r*r) {
-                        b.alive = false; e.hp -= 1;
+                        b.alive = false; e.hp -= b.rocket ? 3 : 1;
+                        fireHits.push_back({b.pos, 0.0f,
+                                            e.kind == EnemyKind::Carrier ? 74.0f : 46.0f});
                         explode(b.pos, 3, YELLOW);
                         break;
                     }
@@ -484,7 +580,8 @@ int main() {
                 for (Bullet& b : bullets) {
                     if (!b.alive || !b.enemy) continue;
                     const float dx = b.pos.x - player.x, dy = b.pos.y - player.y;
-                    if (dx*dx + dy*dy < 13*13) { b.alive = false; hurt = true; }
+                    if (dx*dx + dy*dy < 13*13) { b.alive = false; hurt = true;
+                        fireHits.push_back({b.pos, 0.0f, 56.0f}); }
                 }
                 for (Enemy& e : enemies) {
                     if (!e.alive || e.kind == EnemyKind::Carrier) continue;
@@ -512,6 +609,9 @@ int main() {
                 }
                 if (p.pos.y > kH + 30) p.alive = false;
             }
+            for (FireHit& f : fireHits) f.age += dt * 2.6f;
+            fireHits.erase(std::remove_if(fireHits.begin(), fireHits.end(),
+                [](const FireHit& f){ return f.age >= 1.0f; }), fireHits.end());
             for (Particle& p : particles) {
                 p.life -= dt; p.pos.x += p.vel.x * dt; p.pos.y += p.vel.y * dt;
                 p.vel.y += 160.0f * dt;
@@ -544,10 +644,8 @@ int main() {
             const float x = 70.0f + static_cast<float>((i * 173) % 340);
             const float y = std::fmod(static_cast<float>(i * 260) + scroll * 0.72f,
                                       static_cast<float>(kH + 220)) - 110;
-            DrawEllipse(static_cast<int>(x + sx), static_cast<int>(y + sy), 58, 26,
-                        Color{194, 172, 112, 255});
-            DrawEllipse(static_cast<int>(x + sx), static_cast<int>(y + sy), 44, 18,
-                        Color{62, 128, 74, 255});
+            DrawSprite(i % 2 == 0 ? islandGreen : islandBrown,
+                       {x + sx, y + sy}, 150.0f, false, 0);
         }
 
         for (const Power& p : powers) {
@@ -591,9 +689,43 @@ int main() {
                 DrawCircleLines(static_cast<int>(player.x + sx), static_cast<int>(player.y + sy),
                                 36, Fade(SKYBLUE, 0.75f));
         }
-        for (const Bullet& b : bullets)
-            DrawCircleV({b.pos.x + sx, b.pos.y + sy}, b.enemy ? 4.5f : 3.5f,
-                        b.enemy ? Color{255, 92, 72, 255} : YELLOW);
+        for (const Bullet& b : bullets) {
+            const float ang = std::atan2(b.vel.y, b.vel.x) * RAD2DEG + 90.0f;
+            if (b.rocket)
+                DrawSprite(b.enemy ? enemyRocketSprite : rocketSprite,
+                           {b.pos.x + sx, b.pos.y + sy}, 26.0f, false, ang);
+            else if (b.enemy)
+                DrawCircleV({b.pos.x + sx, b.pos.y + sy}, 4.5f, Color{255, 92, 72, 255});
+            else
+                DrawSprite(bulletSprite, {b.pos.x + sx, b.pos.y + sy}, 13.0f, false, ang);
+        }
+        // Fire-shader impacts, additive so flames glow over sprites/boss.
+        {
+            const float t = static_cast<float>(GetTime());
+            SetShaderValue(fire, locFireTime, &t, SHADER_UNIFORM_FLOAT);
+            BeginBlendMode(BLEND_ADDITIVE);
+            BeginShaderMode(fire);
+            for (const FireHit& f : fireHits) {
+                SetShaderValue(fire, locFireAge, &f.age, SHADER_UNIFORM_FLOAT);
+                DrawTexturePro(whiteTex, {0, 0, 1, 1},
+                               {f.pos.x + sx, f.pos.y + sy, f.size, f.size},
+                               {f.size/2, f.size/2}, 0, WHITE);
+            }
+            // Boss burns continuously once badly damaged.
+            for (const Enemy& e : enemies)
+                if (e.kind == EnemyKind::Carrier && e.hp < 80) {
+                    const float age = 0.25f + 0.2f * std::sin(t * 7.0f);
+                    SetShaderValue(fire, locFireAge, &age, SHADER_UNIFORM_FLOAT);
+                    DrawTexturePro(whiteTex, {0, 0, 1, 1},
+                                   {e.pos.x - 52 + sx, e.pos.y + sy, 92, 92},
+                                   {46, 46}, 0, WHITE);
+                    DrawTexturePro(whiteTex, {0, 0, 1, 1},
+                                   {e.pos.x + 34 + sx, e.pos.y - 8 + sy, 70, 70},
+                                   {35, 35}, 0, WHITE);
+                }
+            EndShaderMode();
+            EndBlendMode();
+        }
         for (const Particle& p : particles)
             DrawCircleV({p.pos.x + sx, p.pos.y + sy}, 3.0f, Fade(p.color, std::min(1.0f, p.life)));
         if (bombFlash > 0)
@@ -634,6 +766,9 @@ int main() {
     UnloadTexture(playerSprite); UnloadTexture(fighterSprite);
     UnloadTexture(kamikazeSprite); UnloadTexture(bomberSprite);
     UnloadTexture(carrierSprite); UnloadTexture(whiteTex);
+    UnloadTexture(rocketSprite); UnloadTexture(enemyRocketSprite);
+    UnloadTexture(bulletSprite); UnloadTexture(islandGreen); UnloadTexture(islandBrown);
+    UnloadShader(fire);
     UnloadShader(ocean);
     UnloadSound(shoot); UnloadSound(boom); UnloadSound(hit);
     UnloadSound(powerSnd); UnloadSound(bombSnd);
