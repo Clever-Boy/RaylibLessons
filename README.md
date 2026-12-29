@@ -28,6 +28,8 @@ Learning [raylib](https://www.raylib.com/) in C++17 on macOS (Apple Silicon), on
 
 | 12 | [Pacific Strike 1943](lesson-12-pacific-strike/) | Bonus project: original vertical shmup - scrolling ocean, formations, kamikazes, bombers, power-ups, wingmen, carrier boss, generated art/audio, mobile web build |
 
+| 13 | [Render texture post-processing](lesson-13-render-texture-postprocessing/) | Framebuffer two-pass rendering, CRT shader: barrel distortion, chromatic aberration, scanlines, vignette |
+
 The original 10-lesson series is complete, with Lessons 11-12 as bonus game projects. Good next steps: real assets, models/animation, render-texture post-processing, and shipping a build.
 
 ## Setup (macOS)
